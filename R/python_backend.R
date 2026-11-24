@@ -1,3 +1,18 @@
+# Copyright (C) 2026  Ferhat Alkan & Edwin Sakyi Kyei-Baffour
+#
+#   This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # python_backend.R
 #
 # Manages the Python environment used by ARF.
@@ -108,7 +123,12 @@
 #' @param force          Logical. Ignore cached configuration and re-run setup.
 #'   Default: \code{FALSE}.
 #'
-#' @return The Python path or environment name, invisibly.
+#' @return The Python path or environment name, invisibly. As a side effect,
+#'   stores the resolved path in \code{options("ARF.python.path")} and the
+#'   environment type in \code{options("ARF.python.env_type")}; both persist
+#'   for the R session and are read by \code{ARF_run_SASA()}. Calling this
+#'   function a second time with different arguments silently replaces those
+#'   options.
 #'
 #' @examples
 #' \dontrun{
@@ -154,14 +174,14 @@ configure_sasa_python <- function(
         # so reticulate is never touched and no conda-binary detection fires.
         message("Checking for gemmi and freesasa in: ", python)
         if (.python_has_packages(python)) {
-            message("Packages found — registering Python directly (no venv needed).")
+            message("Packages found; registering Python directly (no venv needed).")
             options(ARF.python.path = python)
             return(invisible(python))
         }
 
         # Packages not present — create a virtualenv from this Python via the
         # stdlib venv module, bypassing reticulate's conda-meta detection.
-        message("Packages not found — creating virtualenv '", envname,
+        message("Packages not found; creating virtualenv '", envname,
                 "' from: ", python)
         venv_path <- file.path(reticulate::virtualenv_root(), envname)
         ret <- system2(python, args = c("-m", "venv", venv_path),
@@ -194,7 +214,7 @@ configure_sasa_python <- function(
                 "Remove existing '%s' environment '%s'? [y/N] ", env_type, envname
             ))
             if (!tolower(trimws(answer)) %in% c("y", "yes")) {
-                message("Aborted — environment left unchanged.")
+                message("Aborted; environment left unchanged.")
                 return(invisible(envname))
             }
         }
@@ -245,6 +265,11 @@ configure_sasa_python <- function(
 #'   \code{available}, \code{python}, \code{gemmi}, \code{freesasa}.
 #'   Returned invisibly so the function can be used for its printed output.
 #'
+#' @examples
+#' \dontrun{
+#' configure_sasa_python()
+#' check_sasa_python()
+#' }
 #' @export
 check_sasa_python <- function(
     envname  = "sasa-python",

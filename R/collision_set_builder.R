@@ -1,4 +1,17 @@
-#!/usr/bin/env Rscript
+# Copyright (C) 2026  Ferhat Alkan & Edwin Sakyi Kyei-Baffour
+#
+#   This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 # ARF — Collision Interface Analysis
 # =============================================================================
@@ -14,7 +27,7 @@
 
 # Suppress R CMD CHECK notes arising from dplyr/tidyr column-name pronoun use.
 utils::globalVariables(c(
-    "entity_description", "auth_seq_id", "auth_chain", "rRNA",
+    "entity_description", "auth_seq_id", "label_seq_id", "auth_chain", "rRNA",
     "sasa_A2", "sasa_A2_diff", "n", "x", "y", "z", "RP",
     "protein_chain", "resno", "RNA_molecule", "distance",
     "Col.Int.", "focus_pos", "gene", "ont", "sasa_A2_diff_z", "."
@@ -90,7 +103,7 @@ utils::globalVariables(c(
     }))
 }
 
-# 1a. ARF_download_files — resolve or download structure and FASTA files
+# 1a. ARF_download_structure_files — resolve or download structure and FASTA files
 
 #' Resolve or download a PDB/mmCIF structure file and rRNA FASTA
 #'
@@ -112,6 +125,11 @@ utils::globalVariables(c(
 #'     \item{\code{fasta_file}}{Resolved path to the FASTA file.}
 #'   }
 #'
+#' @examples
+#' \dontrun{
+#' files <- ARF_download_structure_files("9GFT", download_directory = tempdir())
+#' files$PDB_file; files$fasta_file
+#' }
 #' @export
 ARF_download_structure_files <- function(
     PDBid,
@@ -161,9 +179,14 @@ ARF_download_structure_files <- function(
 
 #' Configure the Python backend and compute residue-level SASA
 #'
-#' Calls \code{\link{ARF_download_files}} to resolve the structure and FASTA
-#' paths, configures the Python environment (no-op if already done), then
-#' delegates to \code{\link[ARF]{calculate_structure_sasa}}.
+#' Calls \code{\link{ARF_download_structure_files}} to resolve the structure and
+#' FASTA paths, configures the Python environment (no-op if already done), then
+#' computes residue-level SASA with the Python backend.
+#'
+#' @param rRNAs_file         Character or \code{NULL}. Path to a local rRNA
+#'   FASTA for the structure; if \code{NULL} it is downloaded from RCSB.
+#' @param chains_exclude     Character vector or \code{NULL}. Auth chain IDs
+#'   to omit from the SASA calculation (e.g. bound factors or tRNAs).
 #'
 #' @inheritParams ARF_download_structure_files
 #' @param output_file        Character or \code{NULL}. Path for the SASA TSV
@@ -195,6 +218,12 @@ ARF_download_structure_files <- function(
 #'     \item{\code{fasta_file}}{Resolved path to the FASTA file.}
 #'   }
 #'
+#' @examples
+#' \dontrun{
+#' sasa <- ARF_run_SASA("9GFT", download_directory = tempdir(),
+#'                      output_file = file.path(tempdir(), "9GFT_sasa.tsv"))
+#' head(sasa$annotations)
+#' }
 #' @export
 ARF_run_SASA <- function(
     PDBid,
@@ -216,7 +245,8 @@ ARF_run_SASA <- function(
     envname = getOption("ARF.python.envname", "sasa-python"),
     env_type = getOption("ARF.python.env_type", "virtualenv"),
     python_version = "3.11",
-    force = FALSE
+    force = FALSE,
+    chains_exclude = NULL
 ) {
     # -- Resolve / download files
     files <- ARF_download_structure_files(PDBid, PDB_file, rRNAs_file, download_directory)
@@ -225,7 +255,7 @@ ARF_run_SASA <- function(
     
     # -- Configure Python environment (skip if a direct Python is already registered)
     if (is.null(getOption("ARF.python.path"))) {
-        ARF::configure_sasa_python(
+        configure_sasa_python(
             envname        = envname,
             python_version = python_version,
             env_type       = env_type,
@@ -249,7 +279,8 @@ ARF_run_SASA <- function(
         include_hydrogen = include_hydrogen,
         zero_tolerance   = zero_tolerance,
         precision        = precision,
-        envname          = envname
+        envname          = envname,
+        chains_exclude   = chains_exclude
     )
 
     invisible(list(
@@ -264,19 +295,77 @@ ARF_run_SASA <- function(
 
 #' Build SASA candidate residue set from SASA annotations
 #'
-#' Reads the TSV produced by \code{\link{ARF_run_SASA}}, labels each residue
-#' with its rRNA identity, and returns residues where the z-transformed
-#' differential SASA (max - min across chains), log-transformed, exceeds 1.0 (F1-optimised threshold).
+#' Reads the TSV produced by \code{\link{ARF_run_SASA}}, computes the
+#' per-residue differential SASA (max − min across all chains of the same
+#' residue), and returns the residues selected by \code{select_fn} as
+#' Rib.Col. candidates.
 #'
 #' @param output_file   Path to the SASA TSV (written by \code{ARF_run_SASA}).
 #' @param rRNAs         Character vector of rRNA entity description names.
 #' @param target_species Character. Species prefix for the rRNA labels.
+#' @param select_fn     A function \code{function(x)} that receives the numeric
+#'   vector of \code{sasa_A2_diff} values for all rRNA residues (Å²) and
+#'   returns a logical vector of the same length: \code{TRUE} to retain a
+#'   residue as a candidate, \code{FALSE} or \code{NA} to exclude it.
 #'
-#' @return data.frame with columns \code{rRNA}, \code{auth_seq_id},
-#'   \code{sasa_A2_diff}, \code{n}, \code{sasa_A2_diff_z}.
+#'   The function has complete control over how the vector is transformed,
+#'   normalised, and thresholded.  Common recipes:
 #'
+#'   \describe{
+#'     \item{Default — z-score of raw differential SASA, threshold 1.64
+#'       (matches the original SASA_3D analysis):}{
+#'       \preformatted{function(x) as.numeric(scale(x)) > 1.64}}
+#'     \item{Z-score computed only on positions with positive differential
+#'       SASA (excludes positions where both copies have identical exposure):}{
+#'       \preformatted{function(x) {
+#'   pos <- x > 0
+#'   z   <- rep(NA_real_, length(x))
+#'   z[pos] <- as.numeric(scale(x[pos]))
+#'   !is.na(z) & z > 1.64
+#' }}}
+#'     \item{Z-score of log-transformed differential SASA (reduces right
+#'       skew from outliers); zeros are excluded because \code{log(0)} is
+#'       undefined:}{
+#'       \preformatted{function(x) {
+#'   pos <- x > 0
+#'   z   <- rep(NA_real_, length(x))
+#'   z[pos] <- as.numeric(scale(log(x[pos])))
+#'   !is.na(z) & z > 1.64
+#' }}}
+#'     \item{Top 10\% by raw differential SASA (percentile cut, no
+#'       distributional assumptions):}{
+#'       \preformatted{function(x) x > quantile(x, 0.90, na.rm = TRUE)}}
+#'   }
+#'
+#' @return data.frame with columns: \code{rRNA} (rRNA identity prefixed with
+#'   \code{target_species}), \code{label_seq_id} (sequential entity position
+#'   = FASTA position, used for liftover in
+#'   \code{\link{dricARF_build_SASA_set}}), \code{sasa_A2_diff} (max − min
+#'   SASA across chains, Å²), and \code{n} (number of chains contributing to
+#'   that residue's range).  Only residues for which \code{select_fn} returns
+#'   \code{TRUE} are included.
+#'
+#' @examples
+#' \dontrun{
+#' cand <- ARF_build_SASA_candidates(
+#'   output_file    = "9GFT_sasa.tsv",
+#'   rRNAs          = c("5S_ribosomal_RNA", "16S_ribosomal_RNA", "23S_RNA"),
+#'   target_species = "ec")
+#' # stricter threshold
+#' cand <- ARF_build_SASA_candidates("9GFT_sasa.tsv", rRNAs = "23S_RNA",
+#'   target_species = "ec", select_fn = function(x) as.numeric(scale(x)) > 2.33)
+#' }
 #' @export
-ARF_build_SASA_candidates <- function(output_file, rRNAs, target_species) {
+ARF_build_SASA_candidates <- function(
+    output_file,
+    rRNAs,
+    target_species,
+    select_fn = function(x) as.numeric(scale(x)) > 1.64
+) {
+
+    if (!is.function(select_fn))
+        stop("`select_fn` must be a function, e.g. `function(x) as.numeric(scale(x)) > 1.64`.",
+             call. = FALSE)
 
     if (!file.exists(output_file)) {
         stop(
@@ -309,32 +398,30 @@ ARF_build_SASA_candidates <- function(output_file, rRNAs, target_species) {
 
     # -- Compute per-residue SASA range across chains
     rRNA_rows <- sasa_df |>
-        dplyr::select(entity_description, auth_seq_id, auth_chain, rRNA, sasa_A2) |>
-        dplyr::filter(!is.na(rRNA), !is.na(sasa_A2))
+        dplyr::select(entity_description, label_seq_id, auth_chain, rRNA, sasa_A2) |>
+        dplyr::filter(!is.na(rRNA), !is.na(sasa_A2), !is.na(label_seq_id))
 
     if (nrow(rRNA_rows) == 0L) {
-        return(data.frame(rRNA = character(), auth_seq_id = character(),
+        return(data.frame(rRNA = character(), label_seq_id = integer(),
                           sasa_A2_diff = numeric(), stringsAsFactors = FALSE))
     }
 
     temp_sasa_df <- rRNA_rows |>
-        dplyr::group_by(rRNA, auth_seq_id) |>
+        dplyr::group_by(rRNA, label_seq_id) |>
         dplyr::reframe(
             sasa_A2_diff = max(sasa_A2) - min(sasa_A2),
             n            = dplyr::n()
         ) |>
         as.data.frame()
 
-    # Residues with sasa_A2_diff > 0 are differentially exposed across chains —
-    # in a collision disome one copy is buried at the interface while the other
-    # is not. log(diff) compresses the heavy right tail; z > 1.0 on the
-    # log-transformed values maximises F1 against reference sets across structures.
-    sasa_set <- temp_sasa_df |>
-        dplyr::filter(!is.na(sasa_A2_diff), sasa_A2_diff > 0) |>
-        dplyr::mutate(sasa_A2_diff_z = as.numeric(scale(log(sasa_A2_diff)))) |>
-        dplyr::filter(sasa_A2_diff_z > 1.0)
+    pool <- dplyr::filter(temp_sasa_df, !is.na(sasa_A2_diff))
 
-    sasa_set |>
+    keep <- select_fn(pool$sasa_A2_diff)
+    if (!is.logical(keep) || length(keep) != nrow(pool))
+        stop("`select_fn` must return a logical vector of the same length as its input.",
+             call. = FALSE)
+
+    pool[!is.na(keep) & keep, ] |>
         dplyr::mutate(rRNA = paste0(target_species, "_", rRNA))
 }
 
@@ -561,7 +648,7 @@ ARF_build_ColInt_proximity <- function(
     # ---- End disome path -------------------------------------------------------
 
     message(sprintf(
-        "Computing distance matrix: %d RNA residues × %d protein atoms ...",
+        "Computing distance matrix: %d RNA residues x %d protein atoms ...",
         nrow(rRNA_data), nrow(alphaCarbons)
     ))
 
@@ -742,9 +829,8 @@ dripARF_get_collision_proximity_sets <- function(
 
 #' Build the collision-interface GSEA gene set
 #'
-#' Orchestrates \code{\link{ARF_build_ColInt_proximity}},
-#' \code{\link[ARF]{ARF_convert_Ribo3D_pos}}, and
-#' \code{\link{dripARF_get_collision_proximity_sets}} to produce the final
+#' Computes cross-ribosome RP-rRNA proximities, lifts them over with
+#' \code{\link{ARF_convert_Ribo3D_pos}}, and produces the final
 #' collision-interface GSEA gene set for a target species.  Selected positions
 #' (5th-percentile RP distance threshold) are extended by ±1 nt in rRNA
 #' coordinate space before building GSEA sets.
@@ -768,6 +854,15 @@ dripARF_get_collision_proximity_sets <- function(
 #'
 #' @return data.frame with columns \code{ont} and \code{gene}.
 #'
+#' @examples
+#' \dontrun{
+#' colint <- ARF_build_ColInt_set(
+#'   rRNAs_file = "9GFT_rRNA.fasta", PDB_file = "9GFT.cif",
+#'   conversion_table = parsed$conversion_table, PDBid = "9GFT",
+#'   out_prefix = "Ribosome.3D", rRNAs = names(parsed$rRNA_seqs),
+#'   target_species = "ec",
+#'   target_rRNAs_fasta = system.file("extdata", "EscherichiaColi.fa", package = "ARF"))
+#' }
 #' @export
 ARF_build_ColInt_set <- function(
     rRNAs_file,
@@ -797,7 +892,7 @@ ARF_build_ColInt_set <- function(
     # -- Step B: lift over to target species rRNA coordinates
     message("Lifting 3D positions to ", target_species, " rRNA coordinates ...")
 
-    LO.Col_proximity_df <- ARF::ARF_convert_Ribo3D_pos(
+    LO.Col_proximity_df <- ARF_convert_Ribo3D_pos(
         source_distance_file = ColInt_proximity_list$output_file,
         source_rRNAs_fasta   = rRNAs_file,
         target_species       = target_species,
@@ -896,6 +991,13 @@ ARF_build_ColInt_set <- function(
 #'       liftover functions.}
 #'   }
 #'
+#' @examples
+#' \dontrun{
+#' files  <- ARF_download_structure_files("9GFT", download_directory = tempdir())
+#' parsed <- ARF_parse_structure_fasta(files$fasta_file, target_species = "ec")
+#' parsed$conversion_table   # inspect before use
+#' names(parsed$rRNA_seqs)
+#' }
 #' @export
 ARF_parse_structure_fasta <- function(
     fasta_file,
@@ -1049,6 +1151,10 @@ ARF_parse_structure_fasta <- function(
 #' @param include_hydrogen   Logical.
 #' @param zero_tolerance     Numeric.
 #' @param precision          Integer. Decimal places in TSV output.
+#' @param select_fn          Function. Passed to
+#'   \code{\link{ARF_build_SASA_candidates}}. See that function's documentation
+#'   for the full interface and common recipes. Default: z-score of raw
+#'   differential SASA, threshold 1.64 (matches the original SASA_3D analysis).
 #' @param duplication_resolve Function for resolving duplicate distances.
 #'   Default: \code{min}.
 #' @param n_copies           Integer. Passed to \code{\link{ARF_build_ColInt_set}}.
@@ -1076,6 +1182,14 @@ ARF_parse_structure_fasta <- function(
 #'   \code{\link{ARF_build_SASA_candidates}}, \code{\link{dricARF_build_SASA_set}},
 #'   \code{\link{ARF_build_ColInt_set}}, \code{\link{dricARF}}
 #'
+#' @examples
+#' \dontrun{
+#' ec_fa <- system.file("extdata", "EscherichiaColi.fa", package = "ARF")
+#' sets <- ARF_build_collision_sets(PDBid = "9GFT", target_species = "ec",
+#'                                  target_rRNAs_fasta = ec_fa,
+#'                                  output_dir = "ecoli_sets")
+#' head(sets$gsea_sets_Collision)
+#' }
 #' @export
 ARF_build_collision_sets <- function(
     PDBid,
@@ -1097,6 +1211,7 @@ ARF_build_collision_sets <- function(
     include_hydrogen     = FALSE,
     zero_tolerance       = 1e-8,
     precision            = 4L,
+    select_fn            = function(x) as.numeric(scale(x)) > 1.64,
     duplication_resolve  = min,
     n_copies             = 2L,
     envname              = getOption("ARF.python.envname", "sasa-python"),
@@ -1137,6 +1252,7 @@ ARF_build_collision_sets <- function(
                 include_hydrogen    = include_hydrogen,
                 zero_tolerance      = zero_tolerance,
                 precision           = precision,
+                select_fn           = select_fn,
                 duplication_resolve = duplication_resolve,
                 n_copies            = n_copies,
                 envname             = envname,
@@ -1234,7 +1350,8 @@ ARF_build_collision_sets <- function(
     sasa_df <- ARF_build_SASA_candidates(
         output_file    = input_sasa_file,
         rRNAs          = rRNAs,
-        target_species = target_species
+        target_species = target_species,
+        select_fn      = select_fn
     )
 
     # --- Step 5: Rib.Col. gene sets (SASA burial)
@@ -1293,7 +1410,7 @@ ARF_build_collision_sets <- function(
 #' Build SASA-based GSEA sets via rRNA liftover alignment
 #'
 #' Aligns source and target rRNA sequences with ClustalW to lift over the SASA
-#' candidate positions (z-transformed log differential SASA > 1.28), extends each
+#' candidate positions (z-score of raw differential SASA > 1.64), extends each
 #' selected position by ±1 nt in rRNA coordinate space, then builds foreground
 #' and 99 circular-shift randomisation GSEA sets.
 #'
@@ -1306,6 +1423,13 @@ ARF_build_collision_sets <- function(
 #'
 #' @return data.frame with columns \code{ont} and \code{gene}.
 #'
+#' @examples
+#' \dontrun{
+#' ec_fa <- system.file("extdata", "EscherichiaColi.fa", package = "ARF")
+#' ribcol <- dricARF_build_SASA_set(sasa_df = cand,
+#'                                  rRNAs_file = "9GFT_rRNA.fasta",
+#'                                  target_rRNAs_fasta = ec_fa)
+#' }
 #' @export
 dricARF_build_SASA_set <- function(
     sasa_df,
@@ -1313,15 +1437,20 @@ dricARF_build_SASA_set <- function(
     target_rRNAs_fasta,
     rRNA_pairs = NULL
 ) {
-    # -- Load and normalise sequences
+    # -- Load and normalise sequences (truncate headers to first word so names
+    #    match those returned by auto_pair_rRNAs; sanitise to valid RNA alphabet
+    #    so modified bases like inosine 'I' in tRNA chains do not crash RNAStringSet)
+    .first_word <- function(nms)
+        vapply(strsplit(nms, " ", fixed = TRUE), `[`, character(1L), 1L)
+    .to_rna_safe <- function(x)
+        gsub("[^ACGUacguRYSWKMBDHVNryswkmbdhvn]", "N",
+             chartr("TtXx", "UuNn", as.character(x)))
     structure_rRNAs <- Biostrings::readBStringSet(rRNAs_file)
-    structure_rRNAs <- Biostrings::BStringSet(
-        chartr("TtXx", "UuNn", as.character(structure_rRNAs))
-    )
+    names(structure_rRNAs) <- .first_word(names(structure_rRNAs))
+    structure_rRNAs <- Biostrings::BStringSet(.to_rna_safe(structure_rRNAs))
     target_rRNAs <- Biostrings::readBStringSet(target_rRNAs_fasta)
-    target_rRNAs <- Biostrings::BStringSet(
-        chartr("TtXx", "UuNn", as.character(target_rRNAs))
-    )
+    names(target_rRNAs) <- .first_word(names(target_rRNAs))
+    target_rRNAs <- Biostrings::BStringSet(.to_rna_safe(target_rRNAs))
 
     # -- Auto-detect rRNA pairs when not supplied
     if (is.null(rRNA_pairs))
@@ -1362,10 +1491,9 @@ dricARF_build_SASA_set <- function(
 
         source_positions <- sasa_df |>
             dplyr::filter(grepl(src_name, rRNA, fixed = TRUE)) |>
-            dplyr::select(auth_seq_id) |>
+            dplyr::select(label_seq_id) |>
             dplyr::distinct() |>
-            dplyr::pull() |>
-            as.integer()
+            dplyr::pull()
 
         data.frame(
             rRNA      = tgt_name,

@@ -49,8 +49,8 @@ dricARF_result_scatterplot <- function(dricARF_results, targetDir,
                                        randZscore_thr=1, ORA_adjP_thr=0.05, RPSEA_adjP_thr=0.05, ORA_sig_n=1){
   `%>%` <- magrittr::`%>%`
   
-  RP_results <- dricARF_results %>% dplyr::filter(!(Description %in% unique(ARF:::human_gsea_sets_Collision$ont)))
-  final_coll <- dricARF_results %>% dplyr::filter(Description %in% unique(ARF:::human_gsea_sets_Collision$ont))
+  RP_results <- dricARF_results %>% dplyr::filter(!(Description %in% unique(human_gsea_sets_Collision$ont)))
+  final_coll <- dricARF_results %>% dplyr::filter(Description %in% unique(human_gsea_sets_Collision$ont))
 
   #Exclude Col Int details
   final_coll <- final_coll %>% dplyr::filter(!Description%in%c( "sc_6I7O_Col.Int.", "sc_6T83_Col.Int.", "hs_7QVP_Col.Int."))
@@ -138,6 +138,9 @@ dricARF_result_scatterplot <- function(dricARF_results, targetDir,
 #' @param compare Column name in the samples file to use as the grouping variable (default:
 #'   \code{"group"}).
 #' @param QCplot \code{TRUE} or \code{FALSE}, whether to generate QC plots (default: \code{TRUE}).
+#' @param ssRPSEAplots \code{TRUE} or \code{FALSE}, whether to save a
+#'   per-comparison scatter plot of \code{weighted.RPSEA.NES_randZ} vs
+#'   \code{RPSEA.NES_randZ} to \code{targetDir} (default: \code{FALSE}).
 #' @param targetDir Directory to save all result files (CSVs, PDFs) in.
 #' @param comparisons Named list of comparisons to include. If \code{NULL}, all pairwise
 #'   comparisons are run.
@@ -155,7 +158,7 @@ dricARF_result_scatterplot <- function(dricARF_results, targetDir,
 #'   Supply this when the rRNA names in \code{rRNAs_fasta} do not match the preset coordinate
 #'   system and you want to control the auto-pairing step. If \code{NULL} (the default) and a
 #'   mismatch is detected, \code{auto_pair_rRNAs()} is used automatically.
-#' @return A data.frame in the same format as returned by \code{dripARF_predict_heterogenity()},
+#' @return A data.frame in the same format as returned by \code{dripARF_predict_heterogeneity()},
 #'   with additional rows for the collision set enrichments (SAS, Col.Int., Rib.Col., etc.). A
 #'   scatterplot PDF is also saved to \code{targetDir}.
 #' @seealso \code{\link{dripARF}}, \code{\link{dricARF_liftover_collision_sets}},
@@ -186,21 +189,21 @@ dricARF <- function(samplesFile, rRNAs_fasta, samples_df=NULL, organism=NULL, co
 
   if (is.null(RP_proximity_df))
     RP_proximity_df <- switch(organism,
-      hs = ARF:::RP_proximity_human_df,
-      mm = ARF:::RP_proximity_mouse_df,
-      sc = ARF:::RP_proximity_yeast_df)
+      hs = RP_proximity_human_df,
+      mm = RP_proximity_mouse_df,
+      sc = RP_proximity_yeast_df)
 
   if (is.null(gsea_sets_RP))
     gsea_sets_RP <- switch(organism,
-      hs = ARF:::human_gsea_sets_RP,
-      mm = ARF:::mouse_gsea_sets_RP,
-      sc = ARF:::yeast_gsea_sets_RP)
+      hs = human_gsea_sets_RP,
+      mm = mouse_gsea_sets_RP,
+      sc = yeast_gsea_sets_RP)
 
   if (is.null(gsea_sets_Collision))
     gsea_sets_Collision <- switch(organism,
-      hs = ARF:::human_gsea_sets_Collision,
-      mm = ARF:::mouse_gsea_sets_Collision,
-      sc = ARF:::yeast_gsea_sets_Collision)
+      hs = human_gsea_sets_Collision,
+      mm = mouse_gsea_sets_Collision,
+      sc = yeast_gsea_sets_Collision)
 
   # --- Detect rRNA name mismatch and auto-liftover when needed ---
   if (organism %in% .preset_organisms && .detect_rRNA_mismatch(RP_proximity_df, rRNAs_fasta)) {
@@ -244,7 +247,7 @@ dricARF <- function(samplesFile, rRNAs_fasta, samples_df=NULL, organism=NULL, co
   rRNA_counts_df <- dripARF_read_rRNA_fragments(samples = samples_df, rRNAs_fasta = rRNAs_fasta,
                                                 organism = organism, QCplot = QCplot, targetDir = targetDir)
 
-  results <- dripARF_predict_heterogenity(samples = samples_df, rRNAs_fasta = rRNAs_fasta,
+  results <- dripARF_predict_heterogeneity(samples = samples_df, rRNAs_fasta = rRNAs_fasta,
                                rRNA_counts = rRNA_counts_df,
                                compare = compare, organism = organism, QCplot = QCplot,
                                targetDir = targetDir, comparisons = comparisons,
@@ -273,10 +276,8 @@ dricARF <- function(samplesFile, rRNAs_fasta, samples_df=NULL, organism=NULL, co
 #'   \code{list(c("28S","dm_rRNA_28S"), c("18S","dm_rRNA_18S"))}. If \code{NULL} or empty,
 #'   \code{auto_pair_rRNAs()} is called automatically.
 #' @param RP_proximity_df RP-rRNA proximity matrix used to build the 99 circular-shift randomised
-#'   control sets. If \code{NULL} (the default), the matrix is taken from the calling environment
-#'   — this is the normal usage when \code{dricARF_liftover_collision_sets()} is called from
-#'   within \code{dricARF()} or the \code{dricARF} vignette. Pass explicitly only when calling
-#'   this function in isolation.
+#'   control sets. Must be supplied explicitly; obtain it from the return value of
+#'   \code{dricARF()} or build one with \code{dripARF_get_RP_proximity_sets()}.
 #' @return A data.frame with two columns (\code{ont}, \code{gene}) containing lifted-over collision
 #'   sets (e.g. \code{Rib.Col.}, \code{Col.Int.}, \code{sc_6I7O_SAS}, etc.) and their 99
 #'   randomised control sets, ready for use as the \code{gsea_sets_Collision} argument in
@@ -288,12 +289,17 @@ dricARF <- function(samplesFile, rRNAs_fasta, samples_df=NULL, organism=NULL, co
 #' \dontrun{
 #' dricARF_liftover_collision_sets("dm", "drosophila_rRNAs.fa",
 #'   rRNA_pairs=list(c("28S","dm_rRNA_28S"), c("18S","dm_rRNA_18S"),
-#'   c("5.8S","dm_rRNA_5.8S"), c("5S","dm_rRNA_5S")))
+#'   c("5.8S","dm_rRNA_5.8S"), c("5S","dm_rRNA_5S")),
+#'   RP_proximity_df = RP_proximity_df)
 #' }
 dricARF_liftover_collision_sets <- function(target_species, target_rRNAs_fasta, rRNA_pairs=list(),
                                             RP_proximity_df=NULL) {
   if (is.null(RP_proximity_df))
-    RP_proximity_df <- get("RP_proximity_df", envir = parent.frame(), inherits = TRUE)
+    stop(
+      "RP_proximity_df must be supplied explicitly. ",
+      "Pass the RP proximity matrix built by dripARF_get_RP_proximity_sets(), ",
+      "or extract it from the return value of dricARF()."
+    )
   # dplyr hack for %>%
   `%>%` <- magrittr::`%>%`
   
@@ -378,7 +384,7 @@ dricARF_liftover_collision_sets <- function(target_species, target_rRNAs_fasta, 
   
   # These are the source collision sets
   yeast_source_positions <- sapply(c("sc_6I7O_Col.Int.", "sc_6I7O_SAS", "sc_6T83_Col.Int.", "sc_6T83_SAS", "sc_6SV4_SAS"),
-                               function(x)(return(ARF:::yeast_gsea_sets_Collision$gene[ARF:::yeast_gsea_sets_Collision$ont==x]))) 
+                               function(x)(return(yeast_gsea_sets_Collision$gene[yeast_gsea_sets_Collision$ont==x]))) 
   for (setid in names(yeast_source_positions)){
     posset <- yeast_source_positions[[setid]]
     target_positions[[setid]] <- c()
@@ -397,7 +403,7 @@ dricARF_liftover_collision_sets <- function(target_species, target_rRNAs_fasta, 
   }
 
   human_source_positions <- sapply(c("hs_7QVP_Col.Int.", "hs_7QVP_SAS"),
-                                   function(x)(return(ARF:::human_gsea_sets_Collision$gene[ARF:::human_gsea_sets_Collision$ont==x]))) 
+                                   function(x)(return(human_gsea_sets_Collision$gene[human_gsea_sets_Collision$ont==x]))) 
   for (setid in names(human_source_positions)){
     posset <- human_source_positions[[setid]]
     target_positions[[setid]] <- c()

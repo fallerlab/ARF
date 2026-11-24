@@ -21,3 +21,9 @@ Returned invisibly so the function can be used for its printed output.
 Verifies that the Python environment exists and that Gemmi and FreeSASA
 are importable. Prints a one-line summary and returns the status invisibly.
 }
+\examples{
+\dontrun{
+configure_sasa_python()
+check_sasa_python()
+}
+}

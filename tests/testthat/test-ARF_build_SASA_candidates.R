@@ -13,6 +13,7 @@ make_sasa_tsv <- function(path, rRNA_name = "23S_ribosomal_RNA",
       auth_chain         = ch,
       auth_comp_id       = "A",
       auth_seq_id        = as.character(seq_len(n_per_chain)),
+      label_seq_id       = seq_len(n_per_chain),
       sasa_A2            = if (ch == chains[1])
                              rep(1.0, n_per_chain)
                            else
@@ -33,7 +34,7 @@ test_that("ARF_build_SASA_candidates returns a data.frame with expected columns"
                                       target_species = "ec")
 
   expect_s3_class(result, "data.frame")
-  expect_true(all(c("rRNA", "auth_seq_id", "sasa_A2_diff") %in% colnames(result)))
+  expect_true(all(c("rRNA", "label_seq_id", "sasa_A2_diff") %in% colnames(result)))
   expect_gt(nrow(result), 0L)
 })
 
@@ -56,6 +57,7 @@ test_that("ARF_build_SASA_candidates keeps only residues with sasa_A2_diff > 0",
     auth_chain = rep(c("A", "B"), each = 5),
     auth_comp_id = "A",
     auth_seq_id = as.character(rep(1:5, 2)),
+    label_seq_id = rep(1:5, 2),
     sasa_A2 = rep(5.0, 10),
     stringsAsFactors = FALSE
   )
@@ -75,6 +77,7 @@ test_that("ARF_build_SASA_candidates ignores entity_descriptions not in rRNAs", 
     auth_chain = rep(c("A", "B"), each = 5),
     auth_comp_id = "A",
     auth_seq_id = as.character(rep(1:5, 2)),
+    label_seq_id = rep(1:5, 2),
     sasa_A2 = c(seq(1, 5), seq(5, 1)),
     stringsAsFactors = FALSE
   )

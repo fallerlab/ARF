@@ -26,6 +26,8 @@ if (requireNamespace("devtools", quietly = TRUE)) {
 } else {
   library(ARF)
 }
+
+.silent <- function(x) { .val <- NULL; invisible(capture.output(.val <- x)); .val }
 ```
 
 ```{r create-dirs}
@@ -44,15 +46,15 @@ This notebook provides working use-case examples for the **ARF** pipeline. All p
 
 ---
 
-# Built-in organisms — mouse (fully runnable)
+# Path 1 — Built-in organism (mouse)
 
 The repository includes mouse Ribo-seq test data aligned to the built-in mouse rRNA sequences.
 No PDB download or custom structural setup is needed.
 
 > **Custom FASTA with a preset organism:** if you supply `organism = "mm"` (or `"hs"` / `"sc"`) but your `rRNAs_fasta` has sequence names that differ from the bundled preset — for example a custom ENSEMBL-derived FASTA — ARF detects the mismatch and lifts the preset coordinate data to your FASTA automatically via ClustalW alignment. An informational message is printed; no extra parameters are required. Supply `rRNA_pairs` only if you want to override the automatic pairing.
 
-```{r mouse-drip, cache=TRUE}
-dripARF_results <- ARF::dripARF(
+```{r mouse-drip}
+dripARF_results <- .silent(ARF::dripARF(
   samplesFile    = "test_data/Rpl10aRps25Rpl22_samples_mouse.tsv",
   rRNAs_fasta    = "rRNAs/mouse_rRNAs.fa",
   organism       = "mm",
@@ -61,13 +63,13 @@ dripARF_results <- ARF::dripARF(
   QCplot         = TRUE,
   ssRPSEAplots   = FALSE,
   targetDir      = "testrun/mouse_drip"
-)
+))
 
 head(dripARF_results[, c("comp","Description","RPSEA.NES","RPSEA.NES_randZ","RPSEA.padj","ORA.padj")])
 ```
 
-```{r mouse-dric, cache=TRUE}
-dricARF_results <- ARF::dricARF(
+```{r mouse-dric}
+dricARF_results <- .silent(ARF::dricARF(
   samplesFile  = "test_data/Rpl10aRps25Rpl22_samples_mouse.tsv",
   rRNAs_fasta  = "rRNAs/mouse_rRNAs.fa",
   organism     = "mm",
@@ -76,14 +78,47 @@ dricARF_results <- ARF::dricARF(
   QCplot       = FALSE,
   ssRPSEAplots = FALSE,
   targetDir    = "testrun/mouse_dric"
-)
+))
 
 head(dricARF_results[, c("comp","Description","RPSEA.NES","RPSEA.NES_randZ","RPSEA.padj","ORA.padj")])
 ```
 
 ---
 
-# Custom organism — PDB in ARF database (E. coli, requires internet)
+# Path 2 — Preset organism, custom rRNA FASTA
+
+If your Ribo-seq reads were aligned to a custom rRNA FASTA (e.g. an ENSEMBL-derived file
+with different sequence names from the built-in preset), pass it via `rRNAs_fasta`. ARF
+detects the name mismatch automatically and lifts all structural coordinates to your FASTA
+via ClustalW alignment — no extra parameters are needed.
+
+```{r mouse-custom-fasta, eval=FALSE}
+# Replace with the path to your own rRNA FASTA
+my_rRNAs_fasta <- "path/to/my_custom_rRNAs.fa"
+
+dripARF_results <- ARF::dripARF(
+  samplesFile  = "test_data/Rpl10aRps25Rpl22_samples_mouse.tsv",
+  rRNAs_fasta  = my_rRNAs_fasta,
+  organism     = "mm",
+  compare      = "group",
+  comparisons  = list(c("uL1_FLAG", "uL1_Total")),
+  QCplot       = FALSE,
+  ssRPSEAplots = FALSE,
+  targetDir    = "testrun/mouse_drip_custom_fasta"
+)
+```
+
+The same applies to `dricARF()` — supply the same custom FASTA and the preset collision
+sets are lifted automatically.
+
+---
+
+> To check whether a PDB structure is in the ARF database, call `ARF_check_organism()`
+> with any non-preset code (e.g. `ARF_check_organism("other")`): it prints all supported
+> PDB IDs grouped by species. If your structure is listed, follow Path 3a — otherwise
+> follow Path 3b.
+
+# Path 3a — Custom organism, PDB in ARF database (E. coli)
 
 When the PDB ID is already in the ARF structural database (e.g. 6XZA for *E. coli*),
 no manual chain mapping is needed. The steps below download the PDB file (~50 MB),
@@ -96,45 +131,45 @@ dir.create(ecoli_outdir, showWarnings = FALSE, recursive = TRUE)
 
 ## Computing RP–rRNA distances: `ARF_parse_PDB_ribosome`
 
-```{r ecoli-parse, cache=TRUE}
-RP_proximity_df <- ARF::ARF_parse_PDB_ribosome(
+```{r ecoli-parse}
+RP_proximity_df <- .silent(ARF::ARF_parse_PDB_ribosome(
   species            = "ec",
   PDBid              = "6XZA",
   download_directory = ecoli_outdir,
   out_prefix         = file.path(ecoli_outdir, "Ribosome.3D")
-)
+))
 
 head(RP_proximity_df[, 1:8])
 ```
 
-The rRNA names in this FASTA (used as keys if overriding `rRNA_pairs`):
-
 ```{r ecoli-rna-names}
-ecoli_rRNAs_fasta <- file.path(ecoli_outdir, "6XZA.rRNAs.fasta")
+# Full-length canonical E. coli rRNA sequences used as the bedGraph alignment
+# reference. Names (rRNA_16S, rRNA_23S, rRNA_5S) match the bedGraph chromosomes.
+ecoli_rRNAs_fasta <- "test_data/Escherichia_PRJNA906596/EscherichiaColi_rRNAs.fasta"
 ```
 
 ## Liftover distances to study organism: `ARF_convert_Ribo3D_pos`
 
-For a same-species run the source and target FASTAs are identical; the function
-still lifts coordinates through alignment, confirming no positions are lost.
+The source FASTA is the structure-derived sequence (1534/2897 nt resolved); the
+target is the full-length canonical reference that matches the bedGraph alignment.
 
-```{r ecoli-liftover, cache=TRUE}
-LO.RP_proximity_df <- ARF::ARF_convert_Ribo3D_pos(
+```{r ecoli-liftover}
+LO.RP_proximity_df <- .silent(ARF::ARF_convert_Ribo3D_pos(
   source_distance_file = file.path(ecoli_outdir, "Ribosome.3D.6XZA.ARF.minimum_distances.csv"),
-  source_rRNAs_fasta   = ecoli_rRNAs_fasta,
+  source_rRNAs_fasta   = file.path(ecoli_outdir, "6XZA.rRNAs.fasta"),
   target_species       = "ec",
   target_rRNAs_fasta   = ecoli_rRNAs_fasta,
   source_positions     = NULL,
   source_sets          = NULL,
   type                 = "distances"
-)
+))
 
 head(LO.RP_proximity_df[, 1:8])
 ```
 
 ## Generating RP proximity sets: `dripARF_get_RP_proximity_sets`
 
-```{r ecoli-rpsets, cache=TRUE}
+```{r ecoli-rpsets}
 gsea_sets_RP <- ARF::dripARF_get_RP_proximity_sets(
   RP_proximity_df   = LO.RP_proximity_df,
   additional_RPcols = c(),
@@ -158,7 +193,7 @@ human sets are lifted to E. coli coordinates via global alignment.
 > liftover approach shown here remains useful when no disome structure exists for the
 > organism of interest.
 
-```{r ecoli-colsets, cache=TRUE}
+```{r ecoli-colsets}
 gsea_sets_Collision <- ARF::dricARF_liftover_collision_sets(
   target_species     = "ec",
   target_rRNAs_fasta = ecoli_rRNAs_fasta,
@@ -176,8 +211,9 @@ tail(gsea_sets_Collision)
 ## Running dripARF / dricARF
 
 The structural objects (`LO.RP_proximity_df`, `gsea_sets_RP`, `gsea_sets_Collision`) are
-ready. Running the analysis requires Ribo-seq bedGraph files aligned to the E. coli 6XZA
-rRNA sequences — these are not included in the repository.
+ready. Running the analysis requires Ribo-seq bedGraph files aligned to the canonical
+E. coli rRNA sequences (`EscherichiaColi_rRNAs.fasta`) — these are not included in the
+repository.
 
 The samples file should look like:
 
@@ -187,8 +223,8 @@ The samples file should look like:
 | RIBO_pH5.8_1 | path/to/SRR22447288.bedGraph | RIBO_pH5.8 |
 | RIBO_pH4.4_1 | path/to/SRR22447286.bedGraph | RIBO_pH4.4 |
 
-```{r ecoli-dric, cache=TRUE}
-dricARF_results <- ARF::dricARF(
+```{r ecoli-dric}
+dricARF_results <- .silent(ARF::dricARF(
   samplesFile         = "test_data/Escherichia_PRJNA906596/riboseq/samples.tsv",
   rRNAs_fasta         = ecoli_rRNAs_fasta,
   samples_df          = NULL,
@@ -202,43 +238,40 @@ dricARF_results <- ARF::dricARF(
   gsea_sets_RP        = gsea_sets_RP,
   RP_proximity_df     = LO.RP_proximity_df,
   gsea_sets_Collision = gsea_sets_Collision
-)
+))
 
 head(dricARF_results)
 ```
 
 ---
 
-# Custom organism — PDB not in ARF database (Arabidopsis)
+# Path 3b — Custom organism, PDB not in ARF database (Arabidopsis)
 
-When the PDB ID is not in the ARF structural database (e.g. 8B2L for *Nicotiana tabacum* /
-*Arabidopsis*), chain names must be mapped manually via a conversion table before distances
-can be computed. The rRNA sequences can be extracted directly from the RCSB FASTA bundled
-in `test_data/`, enabling collision-set liftover without the full structural pipeline.
+When the PDB ID is not in the ARF structural database (e.g. 9H3G for *A. thaliana*),
+chain names must be mapped manually via a conversion table before distances can be
+computed.
 
 > **NB:** Protein chain mapping is not automated due to inconsistencies across PDB files.
 > Chain names and IDs differ from structure to structure.
 
-## Extracting rRNA sequences from the PDB FASTA
+## rRNA reference FASTA
 
-The RCSB FASTA for 8B2L is included in `test_data/`. rRNA chains are identified by
-their description field and renamed to the standard `rRNA_XS` convention.
+The canonical *A. thaliana* rRNA sequences, used as the bedGraph alignment reference,
+are included in `test_data/`. Sequence names follow the plain `rRNA_XS` convention
+(rRNA_18S, rRNA_25S, rRNA_5.8S, rRNA_5S) so they match the bedGraph chromosome names
+and serve as the liftover target coordinate space throughout.
 
 ```{r arabidopsis-rna-extract}
 at_outdir <- "testrun/arabidopsis"
 dir.create(at_outdir, showWarnings = FALSE, recursive = TRUE)
 
-raw_fasta  <- Biostrings::readBStringSet("test_data/rcsb_pdb_8B2L.fasta")
-rRNA_idx   <- grepl("rRNA", names(raw_fasta), ignore.case = TRUE)
-rRNA_seqs  <- raw_fasta[rRNA_idx]
+# Full-length canonical A. thaliana rRNA sequences used as the bedGraph alignment
+# reference. Sequence names use the plain rRNA_XS convention (rRNA_18S, rRNA_25S,
+# rRNA_5.8S, rRNA_5S) so they match the bedGraph chromosome names and serve as the
+# liftover target coordinate space throughout.
+at_rRNAs_fasta <- "test_data/Arabidopsis_PRJNA925168/ArabidopsisThaliana_rRNAs.fasta"
 
-# Rename: "...| 18S rRNA |..." → "rRNA_18S"
-names(rRNA_seqs) <- sub(".*\\|([0-9.]+S) rRNA\\|.*", "rRNA_\\1", names(rRNA_seqs))
-
-at_rRNAs_fasta <- file.path(at_outdir, "8B2L_rRNAs.fasta")
-Biostrings::writeXStringSet(rRNA_seqs, at_rRNAs_fasta)
-
-names(rRNA_seqs)
+names(Biostrings::readBStringSet(at_rRNAs_fasta))
 ```
 
 ## Generating collision sets: `dricARF_liftover_collision_sets`
@@ -246,10 +279,10 @@ names(rRNA_seqs)
 With the rRNA FASTA available, collision-set liftover from human/yeast to the target
 organism runs without requiring the full structural pipeline.
 
-```{r arabidopsis-colsets, cache=TRUE}
-# A minimal RP_proximity_df stub with the target rRNA names is enough for
-# the randomised-control set sizes. Replace with the real ARF_parse_PDB_ribosome()
-# output once the structural pipeline has been run for Arabidopsis.
+```{r arabidopsis-colsets}
+# A minimal RP_proximity_df stub is used here because this chunk runs before
+# the full structural pipeline (at-parse). The stub only needs the target rRNA
+# names to size the randomised-control sets.
 at_rRNA_names <- names(Biostrings::readBStringSet(at_rRNAs_fasta))
 at_stub_RP_proximity_df <- data.frame(
   rRNA  = rep(at_rRNA_names, each = 10),
@@ -271,134 +304,189 @@ at_gsea_sets_Collision <- ARF::dricARF_liftover_collision_sets(
 tail(at_gsea_sets_Collision)
 ```
 
-## Building collision sets from a disome structure
-
-If a disome structure for the organism is available, `ARF_build_ColInt_set()` can compute cross-ribosome Col.Int. distances directly — no manual chain annotation is required. Set `n_copies = 2L` (the default); the two ribosome copies are detected automatically by k-means clustering of chain centroids.
-
-```{r arabidopsis-disome-colint, eval=FALSE}
-# Example: replace "8XYZ" with the actual disome PDB ID for your organism
-Col.gsea_set <- ARF::ARF_build_ColInt_set(
-  rRNAs_file          = at_rRNAs_fasta,
-  PDB_file            = file.path(at_outdir, "8XYZ.cif"),
-  conversion_table    = final_conversion_df,
-  PDBid               = "8XYZ",
-  out_prefix          = file.path(at_outdir, "Ribosome.3D"),
-  rRNAs               = paste("AT", names(rRNA_seqs), sep = "_"),
-  target_species      = "AT",
-  target_rRNAs_fasta  = at_rRNAs_fasta,
-  n_copies            = 2L   # default; chains auto-clustered into two copies
-)
-```
-
-For the full end-to-end pipeline (download → SASA → Rib.Col. + Col.Int. in one call), see `ARF_build_collision_sets()` in `ARF_collision_sets.Rmd`.
-
 ---
 
-## Building a conversion table for protein chains (requires nomenclature data)
+## Combining proximity sets from multiple structures
 
-To compute RP–rRNA distances via `ARF_parse_PDB_ribosome`, protein chains must be mapped
-to standard RP names. This requires the organism to be present in
-`data-raw/ALL_PDB_RPS_edited.csv`. For 8B2L (*Nicotiana tabacum*) this entry is not yet
-in the database and must be added manually.
+*Arabidopsis thaliana* (taxID 3702) is not present in the ARF nomenclature database
+(`data-raw/ALL_PDB_RPS_edited.csv`), so the conversion table must be built directly from
+the PDB FASTA. Four high-resolution *A. thaliana* 80S structures are used here: 9H3G
+(wild-type, P/E-site tRNAs + mRNA), 9H6I (WT + thermospermine), 9HES (OVAC mutant +
+thermospermine), and 9HMW (OVAC mutant). Combining all four captures contacts across
+different ligand and mutant states, reducing the chance that any single RP–rRNA proximity
+is a structure-specific artefact.
 
-```{r arabidopsis-convtable, eval=FALSE}
-conversion_table_generator <- function(rRNAs_file, organism = NULL,
-                                       ALL_PDB_RPS_edited_file = "data-raw/ALL_PDB_RPS_edited.csv") {
-  rRNA_seq_set <- Biostrings::readBStringSet(rRNAs_file)
+> **Note on nomenclature generation.** The conversion tables below are specific to these
+> four structures and must be verified manually before use. See the README for a full
+> discussion of what to check.
 
-  conversion_table <- as.data.frame(rRNA_seq_set@ranges) |>
-    dplyr::mutate(
-      ID      = sub("\\|.*", "", names),
-      RP_name = sub(".*\\]\\|(.*)\\|.*", "\\1", names),
-      chainID = paste0(sub(".*\\|(.*)\\]\\|.*", "\\1", names), "]")
-    ) |>
-    dplyr::mutate(
-      RP_name = ifelse(
-        grepl("protein|factor|initiator", RP_name),
-        sapply(strsplit(RP_name, " "), function(x) x[length(x)]),
-        sapply(strsplit(RP_name, " "), function(x) x[1])
-      ),
-      chainID = gsub("^Chain.*auth |\\]", "", chainID)
-    )
+### Autogenerated nomenclature quality
 
-  all_pdb_rps <- read.table(ALL_PDB_RPS_edited_file, sep = ",", header = TRUE)
+`ARF_parse_structure_fasta()` reads an RCSB FASTA file where each header has the form
+`>ID|chain_info|description|organism`. It processes chains in two passes:
 
-  # Try exact organism match first
-  organism_rp_df <- if (!is.null(organism))
-    dplyr::filter(all_pdb_rps, organism == !!organism)
-  else
-    data.frame()
+**rRNA chains** are identified by a case-insensitive match for "ribosomal RNA" in the
+description field. The function names them by extracting the last word of the description
+(e.g. "18S") and prepending "Ribosomal\_RNA\_" (e.g. "Ribosomal\_RNA\_18S"). Because
+`ARF_parse_PDB_ribosome` detects rRNA by looking for the substring "rRNA" in `RP_new`,
+this output must be converted to the standard "rRNA\_18S" form before the distance
+calculation step (handled by `clean_rp` below).
 
-  # Fall back to the organism with the most overlapping RP names
-  if (nrow(organism_rp_df) == 0) {
-    protein_names <- conversion_table$RP_name[!grepl("rRNA", conversion_table$RP_name,
-                                                      ignore.case = TRUE)]
-    match_counts <- all_pdb_rps |>
-      dplyr::group_by(organism) |>
-      dplyr::summarize(n_match = sum(RPname %in% protein_names), .groups = "drop") |>
-      dplyr::arrange(dplyr::desc(n_match))
-    best_organism <- match_counts$organism[1]
-    message(if (!is.null(organism)) paste0("Organism '", organism, "' not found. ") else "",
-            "Using '", best_organism, "' as closest match (",
-            match_counts$n_match[1], " overlapping RP names).")
-    organism_rp_df <- dplyr::filter(all_pdb_rps, organism == best_organism)
-  }
+**Protein chains** are assigned a name using the description field. When the description
+contains "protein", "factor", or "initiator", the function takes the last whitespace-
+delimited token. Otherwise it takes the first token. The rationale is that RCSB
+conventions place the RP name at the end for standard entries
+("60S ribosomal subunit protein **eL18**") and at the start for non-standard ones
+("**RACK1** 40S ribosomal protein"). Spaces are replaced with underscores after extraction.
 
-  organism_rp_df <- organism_rp_df |>
-    dplyr::mutate(
-      RPname = ifelse(grepl("rRNA", RPname), stringr::str_extract(RPname, "[0-9]+S"), RPname)
-    )
+This heuristic works for most entries but breaks in four cases specific to *A. thaliana*
+(and plant ribosomes generally):
 
-  protein_rows <- dplyr::left_join(organism_rp_df[, c("RPname", "RP_new")], conversion_table,
-                                   by = dplyr::join_by(RPname == RP_name)) |>
-    dplyr::mutate(RP_name = RPname,
-                  RP_new  = dplyr::coalesce(RP_new, RP_name)) |>
-    dplyr::filter(!is.na(chainID)) |>
-    dplyr::select(ID, RP_name, RP_new, chainID)
+| Category | Example description | Auto result | Correct |
+|---|---|---|---|
+| Slash-separated paralogs | `uS14z/uS14y/uS14x Small ribosomal subunit protein uS14z` | `uS14z` | `uS14` |
+| Ubiquitin fusion | `60S ribosomal protein eL40z fusion protein` | `eL40z_fusion_protein` | `eL40` |
+| Family proteins | `L18ae/LX family protein` | `` (empty) | `eL18` |
+| Old nomenclature | `60S ribosomal protein L29` | `L29` | `eL29` |
 
-  rRNA_rows <- conversion_table |>
-    dplyr::filter(grepl("rRNA", RP_name, ignore.case = TRUE)) |>
-    dplyr::mutate(RP_new = RP_name) |>
-    dplyr::select(ID, RP_name, RP_new, chainID)
+All four structures share the same chain descriptions (only ligand and tRNA/mRNA minor
+annotations differ), so a single cleaning pass covers all of them. The plant-specific
+paralog suffix letters (z, y, x, w, etc.) are kept here as they appear in the FASTA;
+strip them (e.g. `gsub("[zyx wuv]+$", "", rp)`) if downstream analysis needs the base
+universal name.
 
-  rbind(protein_rows, rRNA_rows)
+### Parsing and cleaning the conversion table
+
+```{r at-nomenclature}
+at_pdbs   <- c("9H3G", "9H6I", "9HES", "9HMW")
+at_outdir <- "testrun/arabidopsis"
+dir.create(at_outdir, recursive = TRUE, showWarnings = FALSE)
+
+# Parse FASTA for one structure; all four share the same chain descriptions
+fasta_9H3G <- file.path(at_outdir, "9H3G.fasta")
+if (!file.exists(fasta_9H3G))
+  utils::download.file("https://www.rcsb.org/fasta/entry/9H3G", fasta_9H3G, quiet = TRUE)
+
+parsed_9H3G <- ARF::ARF_parse_structure_fasta(
+  fasta_file        = fasta_9H3G,
+  target_species    = "AT",
+  rRNAs_output_file = file.path(at_outdir, "9H3G_rRNA.fasta")
+)
+
+# Inspect the raw table — check RP_new for the issues described above
+conv_raw <- parsed_9H3G$conversion_table
+print(conv_raw[, c("ID", "RP_name", "RP_new", "chainID")])
+
+# Clean plant-specific naming issues.
+# ARF_parse_structure_fasta names rRNA chains "Ribosomal_RNA_18S" etc.; ARF_parse_PDB_ribosome
+# identifies rRNA by looking for "rRNA" in RP_new, so convert to the standard "rRNA_XS" form.
+clean_rp <- function(x) {
+  x <- sub("/.*", "", x)                                          # first token of slash-separated paralogs
+  x <- sub("_fusion_protein$", "", x)                            # remove fusion suffix
+  x <- sub("^L29$", "eL29", x)                                   # one old-nomenclature entry
+  x <- gsub("^[Rr]ibosomal_RNA_", "rRNA_", x)                   # rRNA chains: standard naming
+  x <- ifelse(x == "", NA_character_, x)                         # family-protein entries left for manual fill
+  x
 }
 
-final_conversion_df <- conversion_table_generator(
-  rRNAs_file = "test_data/rcsb_pdb_8B2L.fasta",
-  organism   = "Nicotiana tabacum"
-) |> dplyr::distinct()
+conv_clean <- conv_raw |>
+  dplyr::mutate(RP_new = clean_rp(RP_new))
 
-head(final_conversion_df)
+# Rows with NA require manual assignment (family proteins)
+conv_clean[is.na(conv_clean$RP_new), c("ID", "RP_name", "chainID")]
+# Assign manually:
+conv_clean$RP_new[conv_clean$RP_name == " L18ae/LX family protein"] <- "eL18"
+conv_clean$RP_new[conv_clean$RP_name == " L30/L7 family protein"]   <- "uL30"
+
+# Re-write the rRNA FASTA with corrected sequence names so ARF_convert_Ribo3D_pos
+# sees consistent names (AT_rRNA_18S not AT_Ribosomal_RNA_18S).
+rRNA_seqs_clean        <- parsed_9H3G$rRNA_seqs
+names(rRNA_seqs_clean) <- gsub("[Rr]ibosomal_RNA_", "rRNA_", names(rRNA_seqs_clean))
+Biostrings::writeXStringSet(rRNA_seqs_clean, file.path(at_outdir, "9H3G_rRNA.fasta"))
+
+# This single cleaned table is reused for all four structures
+# (only the ID prefix differs; chainIDs are the same across 9H3G/9H6I/9HES/9HMW)
 ```
 
-## Computing distances and RP proximity sets
+### Computing distances for each structure
 
-```{r arabidopsis-parse, eval=FALSE}
-RP_proximity_df <- ARF::ARF_parse_PDB_ribosome(
-  species                      = "AT",
-  PDBid                        = "8B2L",
-  download_directory           = at_outdir,
-  out_prefix                   = file.path(at_outdir, "Ribosome.3D"),
-  PDB_chains_2_RP_nomenclature = final_conversion_df
-)
+```{r at-parse}
+force_download  <- FALSE   # set TRUE to re-download CIF/FASTA files
 
-head(RP_proximity_df[, 1:8])
+LO_list <- lapply(at_pdbs, function(pdb) {
+  pdb_dir  <- file.path(at_outdir, pdb)
+  dir.create(pdb_dir, recursive = TRUE, showWarnings = FALSE)
+
+  # Build a per-PDB conversion table (same chains, different ID prefix)
+  fasta_path <- file.path(pdb_dir, paste0(pdb, ".fasta"))
+  if (force_download || !file.exists(fasta_path))
+    utils::download.file(paste0("https://www.rcsb.org/fasta/entry/", pdb),
+                         fasta_path, quiet = TRUE)
+
+  pdb_parsed <- ARF::ARF_parse_structure_fasta(fasta_file = fasta_path,
+                                               target_species = "AT")
+  conv_pdb <- pdb_parsed$conversion_table |>
+    dplyr::mutate(RP_new = clean_rp(RP_new))
+  conv_pdb$RP_new[conv_pdb$RP_name == " L18ae/LX family protein"] <- "eL18"
+  conv_pdb$RP_new[conv_pdb$RP_name == " L30/L7 family protein"]   <- "uL30"
+
+  cif_path  <- file.path(pdb_dir, paste0(pdb, ".cif"))
+  rrna_path <- file.path(pdb_dir, paste0(pdb, ".rRNAs.fasta"))
+  RP_proximity_df <- .silent(ARF::ARF_parse_PDB_ribosome(
+    species                      = "AT",
+    PDBid                        = pdb,
+    PDB_file                     = if (!force_download && file.exists(cif_path))  cif_path  else NULL,
+    rRNAs_file                   = if (!force_download && file.exists(rrna_path)) rrna_path else NULL,
+    download_directory           = pdb_dir,
+    out_prefix                   = file.path(pdb_dir, "Ribosome.3D"),
+    PDB_chains_2_RP_nomenclature = conv_pdb
+  ))
+
+  dist_file <- file.path(pdb_dir, paste0("Ribosome.3D.", pdb, ".ARF.minimum_distances.csv"))
+
+  .silent(ARF::ARF_convert_Ribo3D_pos(
+    source_distance_file = dist_file,
+    source_rRNAs_fasta   = file.path(pdb_dir, paste0(pdb, ".rRNAs.fasta")),
+    target_species       = "AT",
+    target_rRNAs_fasta   = at_rRNAs_fasta,
+    source_positions     = NULL,
+    source_sets          = NULL,
+    type                 = "distances"
+  ))
+})
+names(LO_list) <- at_pdbs
 ```
 
-```{r arabidopsis-liftover, eval=FALSE}
-LO.RP_proximity_df <- ARF::ARF_convert_Ribo3D_pos(
-  source_distance_file = file.path(at_outdir, "Ribosome.3D.8B2L.ARF.minimum_distances.csv"),
-  source_rRNAs_fasta   = file.path(at_outdir, "8B2L.rRNAs.fasta"),
-  target_species       = "AT",
-  target_rRNAs_fasta   = at_rRNAs_fasta,
-  source_positions     = NULL,
-  source_sets          = NULL,
-  type                 = "distances"
-)
+### Combining proximity sets across structural states
+
+After liftover all four distance tables share the same rRNA coordinate space. Taking the
+element-wise minimum across structures gives the closest contact any RP makes to each
+position in any of the four states — the most inclusive basis for proximity set
+construction.
+
+```{r at-combine}
+# Columns that identify each row (not RP distance columns)
+meta_cols <- c("rRNA", "resno")
+
+# Union of RP distance columns across all liftover tables (some RPs may be
+# absent from individual structures due to unresolved chains in that state)
+rp_cols <- unique(unlist(lapply(LO_list, function(df) setdiff(names(df), meta_cols))))
+
+# Element-wise minimum across tables; columns absent in a given table are
+# treated as NA so the other states' distances are used
+LO_combined <- LO_list[[1]]
+for (col in setdiff(rp_cols, names(LO_combined)))
+  LO_combined[[col]] <- NA_real_
+
+for (df in LO_list[-1]) {
+  for (col in rp_cols) {
+    v <- if (!is.null(df[[col]])) df[[col]] else NA_real_
+    LO_combined[[col]] <- pmin(LO_combined[[col]], v, na.rm = TRUE)
+  }
+}
 
 gsea_sets_RP <- ARF::dripARF_get_RP_proximity_sets(
-  RP_proximity_df   = LO.RP_proximity_df,
+  RP_proximity_df   = LO_combined,
   additional_RPcols = c(),
   rRNAs_fasta       = at_rRNAs_fasta,
   thresholds        = NULL,
@@ -406,11 +494,10 @@ gsea_sets_RP <- ARF::dripARF_get_RP_proximity_sets(
 )
 ```
 
-## Running dripARF / dricARF
+### Running dripARF
 
-```{r arabidopsis-dric, eval=FALSE}
-# gsea_sets_RP and LO.RP_proximity_df require ARF_parse_PDB_ribosome to have run first
-dripARF_results <- ARF::dripARF(
+```{r at-driparf}
+dripARF_results <- .silent(ARF::dripARF(
   samplesFile     = "test_data/Arabidopsis_PRJNA925168/riboseq/samples.tsv",
   rRNAs_fasta     = at_rRNAs_fasta,
   organism        = "AT",
@@ -419,23 +506,10 @@ dripARF_results <- ARF::dripARF(
   targetDir       = file.path(at_outdir, "dripARF"),
   ssRPSEAplots    = TRUE,
   gsea_sets_RP    = gsea_sets_RP,
-  RP_proximity_df = LO.RP_proximity_df
-)
+  RP_proximity_df = LO_combined
+))
 
-dricARF_results <- ARF::dricARF(
-  samplesFile         = "test_data/Arabidopsis_PRJNA925168/riboseq/samples.tsv",
-  rRNAs_fasta         = at_rRNAs_fasta,
-  organism            = "AT",
-  compare             = "group",
-  QCplot              = TRUE,
-  targetDir           = file.path(at_outdir, "dricARF"),
-  ssRPSEAplots        = TRUE,
-  gsea_sets_RP        = gsea_sets_RP,
-  RP_proximity_df     = LO.RP_proximity_df,
-  gsea_sets_Collision = at_gsea_sets_Collision
-)
-
-head(dricARF_results)
+head(dripARF_results)
 ```
 
 ---

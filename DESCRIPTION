@@ -1,6 +1,6 @@
 Package: ARF
-Title: ARF - Analysis of rRNA Fragments originating from Ribo-seq experiments
-Version: 2.2.2
+Title: Analysis of rRNA Fragments from Ribosome Profiling Experiments
+Version: 3.0.0
 Authors@R: c(
     person(given = "Ferhat",
            family = "Alkan",
@@ -8,7 +8,7 @@ Authors@R: c(
            email = "feralkan@gmail.com",
            comment = c(ORCID = "0000-0001-6709-9605")),
     person(given = c("Edwin","S"),
-           family = "Kwei-Baffour",
+           family = "Kyei-Baffour",
            role = c("aut"),
            email = "e.kyei@nki.nl",
            comment = c(ORCID = "0000-0002-2370-0451")),
@@ -18,8 +18,17 @@ Authors@R: c(
            email = "w.faller@nki.nl",
            comment = c(ORCID = "0000-0002-0738-2254"))
            )
-Description: ARF is a platform that consists of multiple methods for the analysis of rRNA fragments coming from Ribo-seq experiments. It contains the following methods; dripARF, dricARF. dripARF predicts which Ribosomal Proteins contribute the differential ribosomal heterogeneity, whereas dricARF predicts abundance change in ribosome collisions across samples. Both predictions are performed by overlapping rRNA fragment data with the 3D structure of different ribosome conformations.
+Description: ARF analyses rRNA fragments from ribosome profiling (Ribo-seq)
+    experiments by overlaying position-specific fragment abundances on 3D
+    ribosome structures. dripARF predicts ribosomal proteins whose rRNA contact
+    sites show altered fragment coverage between conditions (ribosome
+    heterogeneity), and dricARF additionally predicts changes in ribosome
+    collision abundance. Prebuilt structural data are provided for human, mouse
+    and yeast; for other organisms, RP proximity and collision interface sets
+    can be built from any PDB ribosome or disome structure.
 License: GPL (>= 3)
+URL: https://github.com/fallerlab/ARF
+BugReports: https://github.com/fallerlab/ARF/issues
 Encoding: UTF-8
 LazyData: true
 Roxygen: list(markdown = TRUE)
@@ -48,13 +57,15 @@ Imports:
 	GSVA,
 	limma,
 	tidyr,
-	reticulate
+	reticulate,
+	tools
 Suggests:
+	data.table,
 	HelloRanges,
+	knitr,
 	testthat (>= 3.0.0)
 Config/testthat/edition: 3
 SystemRequirements: Python (>= 3.10), Python packages: gemmi, freesasa
 Depends:
     R (>= 4.1.0)
-Config/roxygen2/version: 8.1.0
 RoxygenNote: 7.3.2

@@ -58,7 +58,7 @@ dripARF_get_DESEQ_dds(samples_df, "rRNAs.fa", organism="hs")
 }
 }
 \seealso{
-\code{\link{dripARF_read_rRNA_fragments}}, \code{\link{dripARF_predict_heterogenity}}
+\code{\link{dripARF_read_rRNA_fragments}}, \code{\link{dripARF_predict_heterogeneity}}
 }
 \keyword{DESeq2}
 \keyword{abundance}

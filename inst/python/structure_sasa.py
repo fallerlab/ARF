@@ -1,4 +1,18 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026  Ferhat Alkan & Edwin Sakyi Kyei-Baffour
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import argparse
 import contextlib
@@ -182,7 +196,8 @@ def build_auth_to_entity_map(cif_block):
 
 # Residue metadata
 
-def residue_metadata_from_gemmi(structure, entity_metadata, auth_to_entity):
+def residue_metadata_from_gemmi(structure, entity_metadata, auth_to_entity,
+                                chains_exclude=None):
     """
     Construct residue metadata keyed by
     (model_index, auth_chain, auth_seq_id, insertion_code, auth_comp_id).
@@ -190,12 +205,17 @@ def residue_metadata_from_gemmi(structure, entity_metadata, auth_to_entity):
     Uses Residue.subchain for the correct label_asym_id so that
     entity lookups are accurate even when auth_asym_id != label_asym_id.
     Entity information is resolved here; no post-processing step needed.
+
+    chains_exclude : set of auth chain IDs to omit entirely.
     """
+    chains_exclude = set(chains_exclude or [])
     metadata = {}
 
     for model_index, model in enumerate(structure, start=1):
         for chain in model:
             auth_chain  = str(chain.name)
+            if auth_chain in chains_exclude:
+                continue
             entity_id   = auth_to_entity.get(auth_chain, "")
             entity_info = entity_metadata.get(entity_id, {})
 
@@ -249,7 +269,8 @@ def residue_metadata_from_gemmi(structure, entity_metadata, auth_to_entity):
 
 # FreeSASA structure construction
 
-def build_freesasa_structure(model, classifier, include_hydrogen=False):
+def build_freesasa_structure(model, classifier, include_hydrogen=False,
+                             chains_exclude=None):
     """
     Build a FreeSASA Structure directly from Gemmi atoms.
 
@@ -260,11 +281,14 @@ def build_freesasa_structure(model, classifier, include_hydrogen=False):
     resname is stored uppercased in atom_metadata to avoid repeated
     .upper() calls in the SASA aggregation loop.
 
+    chains_exclude : set of auth chain IDs to omit from SASA calculation.
+
     Returns
     -------
     fs_structure : freesasa.Structure
     atom_metadata : list of dict
     """
+    chains_exclude = set(chains_exclude or [])
     fs_structure = freesasa.Structure(
         None,
         classifier=classifier,
@@ -280,6 +304,8 @@ def build_freesasa_structure(model, classifier, include_hydrogen=False):
 
     for chain in model:
         auth_chain = str(chain.name)
+        if auth_chain in chains_exclude:
+            continue
 
         # FreeSASA's manual-add API requires a single character chain label;
         # this value is never used for metadata matching.
@@ -370,6 +396,7 @@ def calculate_model_sasa(
     polymer_type="RNA",
     include_hydrogen=False,
     zero_tolerance=1e-8,
+    chains_exclude=None,
 ):
     """
     Calculate SASA for one structural model.
@@ -385,6 +412,7 @@ def calculate_model_sasa(
             model=model,
             classifier=classifier,
             include_hydrogen=include_hydrogen,
+            chains_exclude=chains_exclude,
         )
 
     result = freesasa.calc(fs_structure, parameters)
@@ -429,6 +457,7 @@ def calculate_rna_sasa(
     include_hydrogen=False,
     zero_tolerance=1e-8,
     precision=4,
+    chains_exclude=None,
 ):
     """
     Residue-level SASA pipeline.
@@ -448,7 +477,7 @@ def calculate_rna_sasa(
     entity_meta    = get_entity_metadata(cif_block)
     auth_to_entity = build_auth_to_entity_map(cif_block)
     metadata       = residue_metadata_from_gemmi(
-        structure, entity_meta, auth_to_entity
+        structure, entity_meta, auth_to_entity, chains_exclude=chains_exclude
     )
 
     classifier = freesasa.Classifier()
@@ -474,6 +503,7 @@ def calculate_rna_sasa(
             polymer_type=polymer_type,
             include_hydrogen=include_hydrogen,
             zero_tolerance=zero_tolerance,
+            chains_exclude=chains_exclude,
         )
 
         for residue_key, sasa in residue_sasa.items():
@@ -650,6 +680,18 @@ def main():
         help="Overwrite the output file if it already exists.",
     )
 
+    parser.add_argument(
+        "--chains-exclude",
+        nargs="+",
+        default=None,
+        metavar="CHAIN",
+        help=(
+            "One or more auth chain IDs to exclude from SASA calculation "
+            "(e.g. --chains-exclude B A2). Excluded chains contribute neither "
+            "to surface occlusion nor to the output."
+        ),
+    )
+
     args = parser.parse_args()
 
     # Validation
@@ -686,6 +728,7 @@ def main():
         include_hydrogen=args.include_hydrogen,
         zero_tolerance=args.zero_tolerance,
         precision=args.precision,
+        chains_exclude=args.chains_exclude,
     )
 
 

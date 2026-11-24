@@ -1,0 +1,17 @@
+^docs$
+^data-raw$
+^rRNAs$
+^test_data$
+^testrun$
+^dripARF_results$
+^other$
+^ChangeLog\.md$
+^ChangeLog\.html$
+^ChangeLog\.pdf$
+^README\.html$
+^README\.pdf$
+^Rplots\.pdf$
+^temp\.dds\.RData$
+^CLAUDE\.md$
+^\.DS_Store$
+^LICENSE$

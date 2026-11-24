@@ -46,6 +46,10 @@ comparisons are run.}
 
 \item{exclude}{Character vector of sample names to exclude from the analysis.}
 
+\item{ssRPSEAplots}{\code{TRUE} or \code{FALSE}, whether to save a
+per-comparison scatter plot of \code{weighted.RPSEA.NES_randZ} vs
+\code{RPSEA.NES_randZ} to \code{targetDir} (default: \code{FALSE}).}
+
 \item{gsea_sets_RP}{RP-rRNA contact point sets (preset for \code{hs}, \code{mm}, and \code{sc};
 provide for custom organisms via \code{dripARF_get_RP_proximity_sets()}).}
 
@@ -59,7 +63,7 @@ system and you want to control the auto-pairing step. If \code{NULL} and a misma
 detected, \code{auto_pair_rRNAs()} is used automatically.}
 }
 \value{
-A data.frame -- the same as returned by \code{dripARF_predict_heterogenity()}. Scatter
+A data.frame -- the same as returned by \code{dripARF_predict_heterogeneity()}. Scatter
 plot and heatmap PDFs are also saved to \code{targetDir}.
 }
 \description{

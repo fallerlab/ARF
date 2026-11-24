@@ -24,7 +24,8 @@ ARF_run_SASA(
   envname = getOption("ARF.python.envname", "sasa-python"),
   env_type = getOption("ARF.python.env_type", "virtualenv"),
   python_version = "3.11",
-  force = FALSE
+  force = FALSE,
+  chains_exclude = NULL
 )
 }
 \arguments{
@@ -32,6 +33,9 @@ ARF_run_SASA(
 
 \item{PDB_file}{Character or \code{NULL}. Path to a local
    structure file; if \code{NULL} the mmCIF is downloaded from RCSB.}
+
+\item{rRNAs_file}{Character or \code{NULL}. Path to a local rRNA
+FASTA for the structure; if \code{NULL} it is downloaded from RCSB.}
 
 \item{download_directory}{Character. Directory for downloaded files.
    Default: \code{getwd()}.}
@@ -70,6 +74,9 @@ ARF_run_SASA(
 \item{python_version}{Python version string for environment creation.}
 
 \item{force}{Logical. Force-reinstall the Python environment.}
+
+\item{chains_exclude}{Character vector or \code{NULL}. Auth chain IDs
+to omit from the SASA calculation (e.g. bound factors or tRNAs).}
 }
 \value{
 A named list with elements:
@@ -80,7 +87,14 @@ A named list with elements:
    }
 }
 \description{
-Calls \code{\link{ARF_download_files}} to resolve the structure and FASTA
-paths, configures the Python environment (no-op if already done), then
-delegates to \code{\link[ARF]{calculate_structure_sasa}}.
+Calls \code{\link{ARF_download_structure_files}} to resolve the structure and
+FASTA paths, configures the Python environment (no-op if already done), then
+computes residue-level SASA with the Python backend.
+}
+\examples{
+\dontrun{
+sasa <- ARF_run_SASA("9GFT", download_directory = tempdir(),
+                     output_file = file.path(tempdir(), "9GFT_sasa.tsv"))
+head(sasa$annotations)
+}
 }

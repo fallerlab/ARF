@@ -75,17 +75,21 @@ dripARF_read_rRNA_fragments <- function(samples, rRNAs_fasta, organism=NULL, QCp
       temp <- read.table(inputFile, stringsAsFactors = FALSE)
       for (i in 1:dim(temp)[1]){
         if (i%%100==0){
-          cat(paste("\rReading the bedgraph file %",as.character(round(100*i/(dim(temp)[1]),2))))
+          message("\rReading the bedgraph file % ", round(100*i/(dim(temp)[1]),2), appendLF = FALSE)
           flush.console() 
         }
         all <- (temp$V2[i]+1):temp$V3[i]
         df[paste(temp$V1[i], all, sep = "_"), sample] = temp$V4[i]
       }
     } else if (endsWith(x = inputFile,suffix=".bam")) {
+      if (!requireNamespace("HelloRanges", quietly = TRUE))
+        stop("Reading BAM files requires the Bioconductor package 'HelloRanges'. ",
+             "Install it with BiocManager::install(\"HelloRanges\"), or convert BAM ",
+             "to bedGraph with 'bedtools genomecov -bg'.", call. = FALSE)
       tempGrange <- HelloRanges::do_bedtools_genomecov(i = inputFile, bg = TRUE)
       for (i in 1:length(tempGrange$score)){
         if (i%%100==0){
-          cat(paste("\rReading the bam file %",as.character(round(100*i/length(tempGrange$score),2))))
+          message("\rReading the bam file % ", round(100*i/length(tempGrange$score),2), appendLF = FALSE)
           flush.console() 
         }
         all <- tempGrange@ranges@start[i]:(tempGrange@ranges@start[i] + tempGrange@ranges@width[i] - 1)
@@ -95,7 +99,7 @@ dripARF_read_rRNA_fragments <- function(samples, rRNAs_fasta, organism=NULL, QCp
       message(paste(inputFile, "is not a bam or bedGraph file!\n"))
       return(NULL)
     }
-    cat("\n")
+    message("")
     flush.console() 
   }
   
@@ -139,7 +143,7 @@ dripARF_read_rRNA_fragments <- function(samples, rRNAs_fasta, organism=NULL, QCp
 #' @return A DESeq2 \code{DESeqDataSet} object fitted with the specified design formula. Also saved
 #'   to \code{<targetDir>/temp.dds.RData}. If \code{QCplot=TRUE}, a sample-similarity heatmap is
 #'   saved as PDF and TSV.
-#' @seealso \code{\link{dripARF_read_rRNA_fragments}}, \code{\link{dripARF_predict_heterogenity}}
+#' @seealso \code{\link{dripARF_read_rRNA_fragments}}, \code{\link{dripARF_predict_heterogeneity}}
 #' @keywords DESeq2 normalization rRNA fragment abundance
 #' @export
 #' @examples
@@ -212,6 +216,9 @@ dripARF_get_DESEQ_dds <- function(samples, rRNAs_fasta, rRNA_counts=NULL, compar
 #'   \code{hs}, \code{mm}, and \code{sc}).
 #' @param RP_proximity_df RP-rRNA proximity matrix (optional; preset for \code{hs}, \code{mm}, and
 #'   \code{sc}; provide for custom organisms via \code{ARF_parse_PDB_ribosome()}).
+#' @param rRNA_pairs Optional. List of two-element character vectors pairing
+#'   source rRNA IDs to rRNA names in \code{rRNAs_fasta}. If \code{NULL} and a
+#'   name mismatch is detected, pairs are found automatically.
 #' @return A data.frame with RP proximity sets as rows and experimental groups as columns,
 #'   containing DESeq2-normalised average read counts per set per group.
 #' @keywords rRNA DESeq2 counts
@@ -257,9 +264,9 @@ dripARF_report_RPset_group_counts <- function(samples, rRNAs_fasta, rRNA_counts=
       )
     }
     RP_proximity_df <- switch(organism,
-      hs = ARF:::RP_proximity_human_df,
-      mm = ARF:::RP_proximity_mouse_df,
-      sc = ARF:::RP_proximity_yeast_df)
+      hs = RP_proximity_human_df,
+      mm = RP_proximity_mouse_df,
+      sc = RP_proximity_yeast_df)
   }
 
   if (is.null(gsea_sets_RP)) {
@@ -270,9 +277,9 @@ dripARF_report_RPset_group_counts <- function(samples, rRNAs_fasta, rRNA_counts=
       )
     }
     gsea_sets_RP <- switch(organism,
-      hs = ARF:::human_gsea_sets_RP,
-      mm = ARF:::mouse_gsea_sets_RP,
-      sc = ARF:::yeast_gsea_sets_RP)
+      hs = human_gsea_sets_RP,
+      mm = mouse_gsea_sets_RP,
+      sc = yeast_gsea_sets_RP)
   }
 
   # --- Detect rRNA name mismatch and auto-liftover when needed ---
@@ -316,9 +323,8 @@ dripARF_report_RPset_group_counts <- function(samples, rRNAs_fasta, rRNA_counts=
 #' @description Overlaps differential rRNA count data with 3D ribosome rRNA-RP proximity data and
 #'   predicts ribosomal heterogeneity candidates across groups. For each comparison, rRNA positions
 #'   are ranked by a fold-change-based enrichment measure, then Ribosomal Protein Set Enrichment
-#'   Analysis (RPSEA) and Over-Representation Analysis (ORA) are performed. Note: the function name
-#'   contains a historical spelling typo (\code{heterogenity} instead of \code{heterogeneity}) that
-#'   is preserved for backward compatibility.
+#'   Analysis (RPSEA) and Over-Representation Analysis (ORA) are performed. The former name
+#'   \code{dripARF_predict_heterogenity()} is deprecated and calls this function.
 #' @param samples Samples dataframe created by \code{read_ARF_samples_file()}.
 #' @param rRNAs_fasta FASTA file for the rRNAs of the organism.
 #' @param rRNA_counts Pre-computed rRNA count data.frame from \code{dripARF_read_rRNA_fragments()}
@@ -330,6 +336,9 @@ dripARF_report_RPset_group_counts <- function(samples, rRNAs_fasta, rRNA_counts=
 #'   \code{"sc"} for yeast. For other organisms, leave \code{NULL} and supply \code{RP_proximity_df}
 #'   and \code{gsea_sets_RP} explicitly.
 #' @param QCplot \code{TRUE} or \code{FALSE}, whether to generate QC plots (default: \code{FALSE}).
+#' @param ssRPSEAplots \code{TRUE} or \code{FALSE}, whether to save a
+#'   per-comparison scatter plot of \code{weighted.RPSEA.NES_randZ} vs
+#'   \code{RPSEA.NES_randZ} to \code{targetDir} (default: \code{FALSE}).
 #' @param targetDir Directory to save result CSVs and QC plots in.
 #' @param comparisons Named list of comparisons to include (each element a 2-element character
 #'   vector \code{c("condition1", "condition2")}). If \code{NULL}, all pairwise comparisons are run.
@@ -362,10 +371,10 @@ dripARF_report_RPset_group_counts <- function(samples, rRNAs_fasta, rRNA_counts=
 #' @export
 #' @examples
 #' \dontrun{
-#' dripARF_predict_heterogenity(samples_df, "rRNAs.fa",
+#' dripARF_predict_heterogeneity(samples_df, "rRNAs.fa",
 #'   rRNA_counts=rRNA_counts_df, organism="hs", QCplot=TRUE)
 #' }
-dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL, dripARF_dds=NULL,
+dripARF_predict_heterogeneity <- function(samples, rRNAs_fasta, rRNA_counts=NULL, dripARF_dds=NULL,
                                          compare="group", organism=NULL, QCplot=FALSE, targetDir=NA,
                                          comparisons=NULL, exclude=NULL, ssRPSEAplots=FALSE,
                                          gsea_sets_RP=NULL, RP_proximity_df=NULL, optimized_run=F,
@@ -390,7 +399,7 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
     if (is.null(rRNA_counts)) {
       rRNA_counts <- dripARF_read_rRNA_fragments(samples = samples, rRNAs_fasta=rRNAs_fasta, organism=organism, QCplot = QCplot, targetDir=targetDir)
     }
-    dds <- ARF::dripARF_get_DESEQ_dds(samples = samples, rRNAs_fasta=rRNAs_fasta, rRNA_counts = rRNA_counts, compare=compare, organism=organism, exclude=exclude)
+    dds <- dripARF_get_DESEQ_dds(samples = samples, rRNAs_fasta=rRNAs_fasta, rRNA_counts = rRNA_counts, compare=compare, organism=organism, exclude=exclude)
   } else {
     dds <- dripARF_dds
   }
@@ -408,7 +417,7 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
           message(paste("Comparing",s_n[i],"vs",s_n[j],"\n"))
           # res <- DESeq2::results(dds, contrast=c("DESEQcondition",s_n[i],s_n[j]), lfcThreshold = 0.5, alpha = 0.05, cooksCutoff = FALSE)
           res <- DESeq2::results(dds, contrast=c("DESEQcondition",s_n[i],s_n[j]), cooksCutoff = FALSE)
-          print(DESeq2::summary(res))
+          message(paste(utils::capture.output(DESeq2::summary(res)), collapse = "\n"))
         }
       }
     }
@@ -446,18 +455,18 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
     if (!organism %in% .preset_organisms2)
       stop("organism '", organism, "' is not a preset. Provide RP_proximity_df explicitly.", call. = FALSE)
     RP_proximity_df <- switch(organism,
-      hs = ARF:::RP_proximity_human_df,
-      mm = ARF:::RP_proximity_mouse_df,
-      sc = ARF:::RP_proximity_yeast_df)
+      hs = RP_proximity_human_df,
+      mm = RP_proximity_mouse_df,
+      sc = RP_proximity_yeast_df)
   }
 
   if (is.null(gsea_sets_RP)) {
     if (!organism %in% .preset_organisms2)
       stop("organism '", organism, "' is not a preset. Provide gsea_sets_RP explicitly.", call. = FALSE)
     gsea_sets_RP <- switch(organism,
-      hs = ARF:::human_gsea_sets_RP,
-      mm = ARF:::mouse_gsea_sets_RP,
-      sc = ARF:::yeast_gsea_sets_RP)
+      hs = human_gsea_sets_RP,
+      mm = mouse_gsea_sets_RP,
+      sc = yeast_gsea_sets_RP)
   }
 
   if (!is.null(rRNAs_fasta) && organism %in% .preset_organisms2 &&
@@ -486,7 +495,7 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
 
   ### ssRPSEA hook ####
   # normalization for ssRPSEA
-  cat("\nRunning ssRPSEA normalization...\n")
+  message("Running ssRPSEA normalization...")
   counts <- DESeq2::counts(dds, normalized=TRUE)
   run_DESeq2_norm_list <- run_DESeq2_norm(counts, gsea_sets_RP)
   
@@ -502,7 +511,7 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
     compare = compare
   )
 
-  cat("\nssRPSEA weights computed.\n")
+  message("ssRPSEA weights computed.")
   ####
 
   ######### Gene set enrichment Analysis ############
@@ -624,7 +633,7 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
       } else if("qvalues" %in% colnames(egmt_used_measure@result)){
         GSEA_result_df$RPSEA.q <- egmt_used_measure@result[as.character(GSEA_result_df$Description),"qvalues"]
       } else{
-        print("qvalue is not part of the egmt_result!!")
+        warning("No q-value column in the GSEA result; RPSEA.q left empty.", call. = FALSE)
         GSEA_result_df[RP,"RPSEA.q"] <- NULL
       }
     }
@@ -633,8 +642,8 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
     ## Check for NA values in limma weights before join
     tryCatch(
       {stopifnot(!any(is.na(lm_ssRPSEA_weights_df$weight)))},
-      error = function(e) print(
-        "NA values found in limma weights! Check limma output.")
+      error = function(e) warning(
+        "NA values found in limma weights; check limma output.", call. = FALSE)
     )
 
     norm_comp_key <- paste(sub("^X", "", make.names(comp)), collapse = "_vs_")
@@ -652,8 +661,8 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
     tryCatch(
       # {!any(is.na(GSEA_result_df$weight))},
       {stopifnot(dim(GSEA_result_df)[1] >= 1)},
-      error = function(e) print(
-        "NA values found in GSEA result weights after join! Check limma output and GSEA result.")
+      error = function(e) warning(
+        "NA values found in GSEA result weights after join; check limma output and GSEA result.", call. = FALSE)
     )
 
     ## making the interaction plot
@@ -692,12 +701,20 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
   return(all_GSEA_results)
 }
 
+#' @rdname dripARF_predict_heterogeneity
+#' @param ... Arguments passed to \code{dripARF_predict_heterogeneity()}.
+#' @export
+dripARF_predict_heterogenity <- function(...) {
+  .Deprecated("dripARF_predict_heterogeneity")
+  dripARF_predict_heterogeneity(...)
+}
+
 
 
 #' Simplify dripARF result file
 #' @description Filter dripARF results based on statistical thresholds, producing a condensed
 #'   data.frame with pass/fail columns and a summary \code{top} logical flag.
-#' @param dripARF_results dripARF results data.frame as returned by \code{dripARF_predict_heterogenity()}.
+#' @param dripARF_results dripARF results data.frame as returned by \code{dripARF_predict_heterogeneity()}.
 #' @param randZscore_thr Z-score threshold for the RPSEA NES relative to its randomised control
 #'   sets. An RP passes this filter when its NES z-score is >= this value (default: 1).
 #' @param ORA_adjP_thr Adjusted p-value threshold for the over-representation analysis (ORA). An RP
@@ -711,7 +728,7 @@ dripARF_predict_heterogenity <- function(samples, rRNAs_fasta, rRNA_counts=NULL,
 #'   (logical, \code{TRUE} if all thresholds are passed), \code{ES1} (RPSEA NES), \code{ES2}
 #'   (RPSEA NES z-score), \code{ORA} (logical), \code{RPSEA.padj}, \code{ES1.pass},
 #'   \code{ES2.pass}, \code{ORA.sigN}, \code{C1.avg.read.c}, \code{C2.avg.read.c}.
-#' @seealso \code{\link{dripARF_predict_heterogenity}}, \code{\link{dripARF_result_scatterplot}},
+#' @seealso \code{\link{dripARF_predict_heterogeneity}}, \code{\link{dripARF_result_scatterplot}},
 #'   \code{\link{dripARF_result_heatmap}}
 #' @keywords dripARF results simplify
 #' @export
@@ -740,7 +757,7 @@ dripARF_simplify_results <- function(dripARF_results, randZscore_thr=1, ORA_adjP
 #' @description Draw a heatmap of RPSEA NES and NES z-scores across all comparisons, filtered by one
 #'   or more threshold combinations. Each element of the threshold vectors defines one threshold
 #'   combination; separate PDFs are saved for each.
-#' @param dripARF_results dripARF result data.frame as returned by \code{dripARF_predict_heterogenity()}.
+#' @param dripARF_results dripARF result data.frame as returned by \code{dripARF_predict_heterogeneity()}.
 #' @param title Title string used for the plot and output filenames.
 #' @param targetDir Directory to save the PDF heatmaps in.
 #' @param addedRPs Character vector of RP names to always include in the plot regardless of
@@ -824,10 +841,10 @@ dripARF_result_heatmap <- function(dripARF_results, title, targetDir, addedRPs=N
         ComplexHeatmap::draw(ht, padding = grid::unit(c(30, 2, 2, 2), "mm"))
       },
       error = function(e){
-        print(e)
+        warning("Heatmap could not be drawn: ", conditionMessage(e), call. = FALSE)
       },
       warning = function(w){
-        print(w)
+        warning(conditionMessage(w), call. = FALSE)
       },
       finally = {
         dev.off()
@@ -847,7 +864,7 @@ dripARF_result_heatmap <- function(dripARF_results, title, targetDir, addedRPs=N
 #' @description Draw a scatterplot of RPSEA NES z-score vs ORA adjusted p-value for all RPs across
 #'   comparisons, with top-predicted RPs highlighted.
 #' @param dripARF_results Full dripARF result data.frame as returned by
-#'   \code{dripARF_predict_heterogenity()}.
+#'   \code{dripARF_predict_heterogeneity()}.
 #' @param targetDir Directory to save the PDF plot in.
 #' @param title Title string used for the plot and output filename (default:
 #'   \code{"DRH_prediction_volcanos"}).
@@ -1029,17 +1046,17 @@ dripARF_rRNApos_heatmaps <- function(dripARF_DRF, organism, RPs, targetDir,
     if (!organism %in% .po)
       stop("organism '", organism, "' is not a preset. Provide RP_proximity_df.", call. = FALSE)
     RP_proximity_df <- switch(organism,
-      hs = ARF:::RP_proximity_human_df,
-      mm = ARF:::RP_proximity_mouse_df,
-      sc = ARF:::RP_proximity_yeast_df)
+      hs = RP_proximity_human_df,
+      mm = RP_proximity_mouse_df,
+      sc = RP_proximity_yeast_df)
   }
   if (is.null(gsea_sets_RP)) {
     if (!organism %in% .po)
       stop("organism '", organism, "' is not a preset. Provide gsea_sets_RP.", call. = FALSE)
     gsea_sets_RP <- switch(organism,
-      hs = ARF:::human_gsea_sets_RP,
-      mm = ARF:::mouse_gsea_sets_RP,
-      sc = ARF:::yeast_gsea_sets_RP)
+      hs = human_gsea_sets_RP,
+      mm = mouse_gsea_sets_RP,
+      sc = yeast_gsea_sets_RP)
   }
 
   RPs_toreport <- unique(na.omit(as.character(gsea_sets_RP$ont[!substring(gsea_sets_RP$ont,1,3)%in%c("MRf","FDf","Ran")])))
@@ -1161,6 +1178,9 @@ dripARF_rRNApos_heatmaps <- function(dripARF_DRF, organism, RPs, targetDir,
 #' @param compare Column name in the samples file to use as the grouping variable (default:
 #'   \code{"group"}).
 #' @param QCplot \code{TRUE} or \code{FALSE}, whether to generate QC plots (default: \code{TRUE}).
+#' @param ssRPSEAplots \code{TRUE} or \code{FALSE}, whether to save a
+#'   per-comparison scatter plot of \code{weighted.RPSEA.NES_randZ} vs
+#'   \code{RPSEA.NES_randZ} to \code{targetDir} (default: \code{FALSE}).
 #' @param targetDir Directory to save all result files (CSVs, PDFs) in.
 #' @param comparisons Named list of comparisons to include. If \code{NULL}, all pairwise
 #'   comparisons are run.
@@ -1174,7 +1194,7 @@ dripARF_rRNApos_heatmaps <- function(dripARF_DRF, organism, RPs, targetDir,
 #'   Supply this when the rRNA names in \code{rRNAs_fasta} do not match the preset coordinate
 #'   system and you want to control the auto-pairing step. If \code{NULL} and a mismatch is
 #'   detected, \code{auto_pair_rRNAs()} is used automatically.
-#' @return A data.frame -- the same as returned by \code{dripARF_predict_heterogenity()}. Scatter
+#' @return A data.frame -- the same as returned by \code{dripARF_predict_heterogeneity()}. Scatter
 #'   plot and heatmap PDFs are also saved to \code{targetDir}.
 #' @seealso \code{\link{dricARF}}, \code{\link{read_ARF_samples_file}},
 #'   \code{\link{dripARF_result_scatterplot}}, \code{\link{dripARF_result_heatmap}}
@@ -1194,18 +1214,18 @@ dripARF <- function(samplesFile, rRNAs_fasta, samples_df=NULL, organism=NULL, co
     if (!organism %in% .preset_organisms)
       stop("organism '", organism, "' is not a preset (hs/mm/sc). Provide RP_proximity_df.", call. = FALSE)
     RP_proximity_df <- switch(organism,
-      hs = ARF:::RP_proximity_human_df,
-      mm = ARF:::RP_proximity_mouse_df,
-      sc = ARF:::RP_proximity_yeast_df)
+      hs = RP_proximity_human_df,
+      mm = RP_proximity_mouse_df,
+      sc = RP_proximity_yeast_df)
   }
 
   if (is.null(gsea_sets_RP)) {
     if (!organism %in% .preset_organisms)
       stop("organism '", organism, "' is not a preset. Provide gsea_sets_RP.", call. = FALSE)
     gsea_sets_RP <- switch(organism,
-      hs = ARF:::human_gsea_sets_RP,
-      mm = ARF:::mouse_gsea_sets_RP,
-      sc = ARF:::yeast_gsea_sets_RP)
+      hs = human_gsea_sets_RP,
+      mm = mouse_gsea_sets_RP,
+      sc = yeast_gsea_sets_RP)
   }
 
   if (organism %in% .preset_organisms && .detect_rRNA_mismatch(RP_proximity_df, rRNAs_fasta)) {
@@ -1233,7 +1253,7 @@ dripARF <- function(samplesFile, rRNAs_fasta, samples_df=NULL, organism=NULL, co
   
   rRNA_counts_df <- dripARF_read_rRNA_fragments(samples = samples_df, rRNAs_fasta=rRNAs_fasta, organism = organism, 
                                                 QCplot = QCplot, targetDir = targetDir)
-  dripARF_results <- dripARF_predict_heterogenity(samples = samples_df, rRNAs_fasta=rRNAs_fasta, rRNA_counts = rRNA_counts_df,
+  dripARF_results <- dripARF_predict_heterogeneity(samples = samples_df, rRNAs_fasta=rRNAs_fasta, rRNA_counts = rRNA_counts_df,
                                                   compare=compare, organism=organism, QCplot=QCplot, targetDir=targetDir,
                                                   comparisons = comparisons, ssRPSEAplots=ssRPSEAplots,
                                                   gsea_sets_RP=gsea_sets_RP, RP_proximity_df=RP_proximity_df,
@@ -1253,7 +1273,7 @@ dripARF <- function(samplesFile, rRNAs_fasta, samples_df=NULL, organism=NULL, co
 #'   rRNA proximity. When \code{thresholds=NULL}, the distance threshold is auto-set to the 5th
 #'   percentile of all RP-rRNA distances, and the set-size cap is 5\% of total rRNA positions. For
 #'   each RP, 99 randomised control sets are also generated by circularly shifting the proximity
-#'   positions, which are used downstream by \code{dripARF_predict_heterogenity()} to compute the
+#'   positions, which are used downstream by \code{dripARF_predict_heterogeneity()} to compute the
 #'   RPSEA NES z-score.
 #' @param RP_proximity_df RP-rRNA proximity matrix as returned by \code{ARF_parse_PDB_ribosome()} or
 #'   \code{ARF_convert_Ribo3D_pos()}.
@@ -1272,7 +1292,7 @@ dripARF <- function(samplesFile, rRNAs_fasta, samples_df=NULL, organism=NULL, co
 #'   term-to-gene sets. Includes one set per RP (rows where \code{ont} = RP name) and 99
 #'   randomised control sets per RP (rows where \code{ont} = \code{RandN_RP}).
 #' @seealso \code{\link{ARF_parse_PDB_ribosome}}, \code{\link{ARF_convert_Ribo3D_pos}},
-#'   \code{\link{dripARF_predict_heterogenity}}
+#'   \code{\link{dripARF_predict_heterogeneity}}
 #' @keywords RPSEA RP rRNA proximity set generation
 #' @export
 #' @examples
@@ -1350,7 +1370,7 @@ dripARF_get_RP_proximity_sets <- function(RP_proximity_df, additional_RPcols=c()
 #'   If \code{NULL}, auto-calculated thresholds are used (see \code{dripARF_get_RP_proximity_sets()}).
 #' @param RP_proximity_df RP-rRNA proximity matrix (preset for \code{hs}, \code{mm}, and \code{sc};
 #'   provide for custom organisms via \code{ARF_parse_PDB_ribosome()}).
-#' @return A data.frame combining \code{dripARF_predict_heterogenity()} results across all supplied
+#' @return A data.frame combining \code{dripARF_predict_heterogeneity()} results across all supplied
 #'   thresholds, with an additional \code{threshold} column identifying which threshold combination
 #'   was used.
 #' @keywords dripARF threshold alternative
@@ -1368,9 +1388,9 @@ dripARF_threshold_test <- function(samplesFile, rRNAs_fasta,
     if (!organism %in% c("hs", "mm", "sc"))
       stop("organism '", organism, "' is not a preset (hs/mm/sc). Provide RP_proximity_df.", call. = FALSE)
     RP_proximity_df <- switch(organism,
-      hs = ARF:::RP_proximity_human_df,
-      mm = ARF:::RP_proximity_mouse_df,
-      sc = ARF:::RP_proximity_yeast_df)
+      hs = RP_proximity_human_df,
+      mm = RP_proximity_mouse_df,
+      sc = RP_proximity_yeast_df)
   }
 
   samples <- read_ARF_samples_file(samplesFile)
@@ -1513,7 +1533,7 @@ dripARF_threshold_test <- function(samplesFile, rRNAs_fasta,
         } else if("qvalues" %in% colnames(egmt_used_measure@result)){
           GSEA_result_df$RPSEA.q <- egmt_used_measure@result[as.character(GSEA_result_df$Description),"qvalues"]
         } else{
-          print("qvalue is not part of the egmt_result!!")
+          warning("No q-value column in the GSEA result; RPSEA.q left empty.", call. = FALSE)
           GSEA_result_df[RP,"RPSEA.q"] <- NULL
         }
       }
@@ -1535,12 +1555,12 @@ dripARF_threshold_test <- function(samplesFile, rRNAs_fasta,
 visualize_geneset <- function(organism, chain_file, RP) {
   RP_proximity_df <- NULL
   if (organism=="hs"){
-    RP_proximity_df <- ARF:::RP_proximity_human_df
-    gsea_sets_RP <- ARF:::human_gsea_sets_RP
+    RP_proximity_df <- RP_proximity_human_df
+    gsea_sets_RP <- human_gsea_sets_RP
     chainData_raw <- read.csv(chain_file)
   } else if (organism=="sc") {
-    RP_proximity_df <- ARF:::RP_proximity_yeast_df
-    gsea_sets_RP <- ARF:::yeast_gsea_sets_RP
+    RP_proximity_df <- RP_proximity_yeast_df
+    gsea_sets_RP <- yeast_gsea_sets_RP
     chainData_raw <- read.csv(chain_file, header = F)
     colnames(chainData_raw) <- c("chain_lead","chain_trail","name","RP","type")
     chainData_raw$Chain_id <- sapply(1:dim(chainData_raw)[1], FUN = function(i){

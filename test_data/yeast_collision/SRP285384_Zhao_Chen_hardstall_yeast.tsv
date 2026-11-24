@@ -1,0 +1,5 @@
+sampleName	bedGraphFile	group
+mono_Ctrl_rep1	test_data/yeast_collision/SRP285384/SRR12712383.bedGraph	Mono_Ctrl
+mono_Ctrl_rep2	test_data/yeast_collision/SRP285384/SRR12712384.bedGraph	Mono_Ctrl
+mono_3AT_rep1	test_data/yeast_collision/SRP285384/SRR12712389.bedGraph	Mono_3AT
+mono_3AT_rep2	test_data/yeast_collision/SRP285384/SRR12712390.bedGraph	Mono_3AT

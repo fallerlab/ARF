@@ -39,3 +39,11 @@ The function handles RCSB headers of the form
 For non-standard headers, adjust the \code{separate()} call and regex
 patterns in the function body.
 }
+\examples{
+\dontrun{
+files  <- ARF_download_structure_files("9GFT", download_directory = tempdir())
+parsed <- ARF_parse_structure_fasta(files$fasta_file, target_species = "ec")
+parsed$conversion_table   # inspect before use
+names(parsed$rRNA_seqs)
+}
+}

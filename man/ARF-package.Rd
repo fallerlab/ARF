@@ -4,16 +4,24 @@
 \name{ARF-package}
 \alias{ARF}
 \alias{ARF-package}
-\title{ARF: ARF - Analysis of rRNA Fragments originating from Ribo-seq experiments}
+\title{ARF: Analysis of rRNA Fragments from Ribosome Profiling Experiments}
 \description{
-ARF is a platform that consists of multiple methods for the analysis of rRNA fragments coming from Ribo-seq experiments. It contains the following methods; dripARF, dricARF. dripARF predicts which Ribosomal Proteins contribute the differential ribosomal heterogeneity, whereas dricARF predicts abundance change in ribosome collisions across samples. Both predictions are performed by overlapping rRNA fragment data with the 3D structure of different ribosome conformations.
+ARF analyses rRNA fragments from ribosome profiling (Ribo-seq) experiments by overlaying position-specific fragment abundances on 3D ribosome structures. dripARF predicts ribosomal proteins whose rRNA contact sites show altered fragment coverage between conditions (ribosome heterogeneity), and dricARF additionally predicts changes in ribosome collision abundance. Prebuilt structural data are provided for human, mouse and yeast; for other organisms, RP proximity and collision interface sets can be built from any PDB ribosome or disome structure.
+}
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://github.com/fallerlab/ARF}
+  \item Report bugs at \url{https://github.com/fallerlab/ARF/issues}
+}
+
 }
 \author{
 \strong{Maintainer}: Ferhat Alkan \email{feralkan@gmail.com} (\href{https://orcid.org/0000-0001-6709-9605}{ORCID})
 
 Authors:
 \itemize{
-  \item Edwin S Kwei-Baffour \email{e.kyei@nki.nl} (\href{https://orcid.org/0000-0002-2370-0451}{ORCID})
+  \item Edwin S Kyei-Baffour \email{e.kyei@nki.nl} (\href{https://orcid.org/0000-0002-2370-0451}{ORCID})
   \item William J Faller \email{w.faller@nki.nl} (\href{https://orcid.org/0000-0002-0738-2254}{ORCID})
 }
 

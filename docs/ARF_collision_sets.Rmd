@@ -29,6 +29,8 @@ if (requireNamespace("devtools", quietly = TRUE)) {
 } else {
   library(ARF)
 }
+
+.silent <- function(x) { .val <- NULL; invisible(capture.output(.val <- x)); .val }
 ```
 
 ```{r create-dirs, include=FALSE}
@@ -68,6 +70,8 @@ if (is.null(getOption("ARF.python.env_type")) &&
 }
 ```
 
+> **Path 3 of the ARF workflow.** This guide covers Path 3 (collision-interface gene sets) from the four-path framework described in the README. Path 3 sets are designed to be combined with Path 4 RP-proximity sets and passed together to `dricARF()`. For Path 4 (RP-proximity sets) and Path 1 (preset organisms), see `ARF_use_cases.Rmd`.
+
 > **Package context** — This guide covers the collision-interface functions in the **ARF** package. `ARF_build_collision_sets()` is the one-call entry point that runs the full pipeline. The individual functions `ARF_run_SASA`, `ARF_download_structure_files`, `ARF_parse_structure_fasta`, `ARF_build_SASA_candidates`, `dricARF_build_SASA_set`, and `ARF_build_ColInt_set` are available for step-by-step control. All SASA steps depend on a Python backend (FreeSASA + Gemmi).
 
 ---
@@ -76,7 +80,7 @@ if (is.null(getOption("ARF.python.env_type")) &&
 
 ARF builds gene sets that capture which parts of the rRNA are positioned at the collision interface of collided ribosomes. Two complementary approaches are used:
 
-**Rib.Col. sets** are based on **SASA burial**. A large probe radius (default 10 Å) scans the intact complex. For each rRNA residue the differential SASA (max − min across the two chains) is z-transformed; the differential SASA is log-transformed and z-scored; positions with z > 1.0 are selected as buried at the interface (threshold chosen to maximise F1 against reference sets across four validated structures). Each selected position is then extended by ±1 nt in rRNA coordinate space. This is sensitive to concave pockets and buried contacts.
+**Rib.Col. sets** are based on **SASA burial**. A large probe radius (default 10 Å) scans the intact complex. For each rRNA residue the differential SASA (max − min across the two chains, Å²) is computed. A user-supplied `select_fn` function then decides which positions are retained as candidates: by default it z-scores the raw differential SASA and keeps positions with z > 1.64 (top ~5%, matching the original SASA_3D analysis). Each selected position is then extended by ±1 nt in rRNA coordinate space. This is sensitive to concave pockets and buried contacts.
 
 **Col.Int. sets** are based on **cross-ribosome 3D proximity**. The structure is treated as a disome: chains are automatically partitioned into two ribosome copies via k-means clustering of chain centroids. For each rRNA nucleotide (N1 atom) in one copy, the minimum distance to all ribosomal-protein Cα atoms and rRNA N1 atoms of the other copy is computed. The selection threshold is the 5th percentile of within-copy rRNA-to-RP distances, so it is calibrated to the same structural scale. Positions below this threshold are extended by ±1 nt in rRNA coordinate space. This is a direct measurement of the inter-ribosomal contact surface. Pass `n_copies = 1L` to fall back to the monosome RP-proximity method (not recommended for Col.Int.).
 
@@ -146,7 +150,7 @@ ARF::check_sasa_python()
 
 ### Single structure
 
-```{r quickstart, cache=TRUE}
+```{r quickstart}
 # Reference rRNA FASTA used for Ribo-seq mapping (shipped with the package)
 target_rRNAs_fasta <- system.file("extdata", "EscherichiaColi.fa", package = "ARF")
 if (!nzchar(target_rRNAs_fasta))
@@ -198,7 +202,7 @@ Pass a vector of PDB IDs with a matching `set_name` vector. Each structure gets 
 
 The expensive SASA step is skipped for 9GFT because `overwrite = FALSE` reuses the existing TSV from the single-structure run above.
 
-```{r quickstart-multi, cache=TRUE}
+```{r quickstart-multi}
 multi_outdir <- "testrun/collision_sets"
 
 multi_sets <- ARF::ARF_build_collision_sets(
@@ -280,7 +284,25 @@ files <- ARF::ARF_download_structure_files(
 
 #### Build the conversion table and rRNA sequence objects
 
-After the SASA run, parse the downloaded FASTA to derive the conversion table (a mapping from chain IDs to RP names) and extract the rRNA sequences. `ARF_parse_structure_fasta()` handles this in one call:
+> **Note on nomenclature generation.** The conversion table derived here is specific
+> to this structure (9GFT). `ARF_parse_structure_fasta()` automates the parsing step,
+> but the resulting mapping is not guaranteed to be correct for every chain: auth chain
+> IDs, FASTA description formats, and RP naming vary across PDB entries. Always inspect
+> the returned `conversion_table` and correct any misassignments before proceeding.
+> See the README for guidance on what to verify.
+
+After the SASA run, parse the downloaded FASTA to derive the conversion table and extract
+the rRNA sequences. `ARF_parse_structure_fasta()` handles this in one call.
+
+The function reads the RCSB FASTA format (`>ID|chain_info|description|organism`) and
+processes chains in two passes. rRNA chains are identified by a case-insensitive match
+for "ribosomal RNA" in the description; they are named by extracting the size designator
+(e.g. "16S", "23S") and prefixed with "rRNA\_". Protein chains are assigned a name from
+the description field: entries containing "protein", "factor", or "initiator" have their
+last whitespace-delimited token taken as the RP name (e.g. "50S ribosomal protein
+**uL18**"); all other entries use the first token. Spaces are replaced with underscores.
+The result must always be inspected before use — non-standard headers, fusion proteins,
+or multi-copy entries can produce ambiguous assignments.
 
 ```{r eval=FALSE}
 rRNAs_file_clean <- file.path(outdir, "9GFT_rRNA.fasta")
@@ -296,7 +318,7 @@ rRNA_seqs        <- parsed$rRNA_seqs
 target_species   <- "ec"
 ```
 
-`rRNA_seqs` is a `BStringSet` with names like `ec_5S_ribosomal_RNA`, `ec_23S_RNA`, `ec_16S_ribosomal_RNA`.
+`rRNA_seqs` is a `BStringSet` with names like `ec_5S_ribosomal_RNA`, `ec_16S_ribosomal_RNA`, and a 23S entry whose exact label depends on the RCSB header (e.g. `ec_23S_RNA` for 9GFT, `ec_23S_ribosomal_RNA` for 9GGR).
 
 Clean the SASA table:
 
@@ -324,12 +346,13 @@ write.table(pdb_sasa_df, input_sasa_file,
 
 ```{r eval=FALSE}
 # Strip the species prefix — ARF_build_SASA_candidates matches against the
-# entity_description column in the SASA TSV (e.g. "23S_ribosomal_RNA"),
-# which has no prefix. The prefix is added back internally by the function.
+# entity_description column in the SASA TSV (e.g. "23S_RNA" for 9GFT,
+# "23S_ribosomal_RNA" for 9GGR), which has no prefix. The prefix is added back
+# internally by the function.
 rRNAs <- sub(paste0("^", target_species, "_"), "", names(rRNA_seqs))
-# e.g. "5S_ribosomal_RNA", "23S_ribosomal_RNA", "16S_ribosomal_RNA"
+# e.g. "5S_ribosomal_RNA", "23S_RNA", "16S_ribosomal_RNA"  (9GFT-specific)
 
-sasa_df <- ARF_build_SASA_candidates(
+sasa_df <- ARF::ARF_build_SASA_candidates(
   output_file    = input_sasa_file,
   rRNAs          = rRNAs,
   target_species = target_species
@@ -365,7 +388,7 @@ The result is a `data.frame` with `ont` values like `"Rib.Col."` and `"Rand1_Rib
 By default (`n_copies = 2L`) the structure is treated as a disome: chains are automatically split into two ribosome copies and cross-ribosome distances drive the set. The structure at `PDB_file` must therefore contain two ribosome copies. Pass `n_copies = 1L` only if you have a monosome structure and want to fall back to the within-ribosome RP-proximity method.
 
 ```{r eval=FALSE}
-Col.gsea_set <- ARF_build_ColInt_set(
+Col.gsea_set <- ARF::ARF_build_ColInt_set(
   rRNAs_file          = rRNAs_file_clean,
   PDB_file            = PDB_file,
   conversion_table    = conversion_table,
@@ -405,7 +428,7 @@ To run `dricARF()`, three inputs must share the same rRNA coordinate system — 
 - `gsea_sets_RP` — ribosomal protein proximity sets
 - `RP_proximity_df` — the RP-rRNA distance matrix
 
-The E. coli test data (`test_data/Escherichia_coli_PRJNA1126309`) was aligned to `6XZA.rRNAs.fasta` (sequence names `rRNA_16S`, `rRNA_23S`, `rRNA_5S`). All three inputs must use this same reference.
+The E. coli test data (`test_data/Escherichia_coli_PRJNA1126309`) was aligned to `EscherichiaColi.fa` (sequence names `ec_16S_rRNA`, `ec_23S_rRNA`, `ec_5S_rRNA`). All three inputs must use this same reference.
 
 > **Preset organisms (hs / mm / sc):** if you are using a preset organism but your `rRNAs_fasta` has different sequence names from the built-in preset, `dricARF()` and `dripARF()` detect this automatically and lift the preset coordinate data to your FASTA via ClustalW alignment. You will see an informational message; no manual step is needed.
 
@@ -413,48 +436,189 @@ The E. coli test data (`test_data/Escherichia_coli_PRJNA1126309`) was aligned to
 
 These are shared by both the single- and multi-structure prediction runs below.
 
-```{r ecoli-rp-proximity, cache=TRUE}
-ecoli_rRNAs_fasta <- file.path(ecoli_outdir, "6XZA.rRNAs.fasta")
+```{r ecoli-rp-proximity}
+# Full-length canonical E. coli rRNA sequences matching the bedGraph chromosome names
+# (ec_16S_rRNA, ec_23S_rRNA, ec_5S_rRNA) — the alignment reference for PRJNA1126309.
+ecoli_rRNAs_fasta <- system.file("extdata", "EscherichiaColi.fa", package = "ARF")
+if (!nzchar(ecoli_rRNAs_fasta))
+  ecoli_rRNAs_fasta <- "inst/extdata/EscherichiaColi.fa"   # dev fallback
 
-# Compute RP-rRNA minimum distances from the 6XZA 70S structure (cached if already run)
-RP_proximity_df <- ARF::ARF_parse_PDB_ribosome(
-  species            = "ec",
-  PDBid              = "6XZA",
-  download_directory = ecoli_outdir,
-  out_prefix         = file.path(ecoli_outdir, "Ribosome.3D")
+# rRNA entity name → FASTA sequence name for E. coli disome structures.
+# Different structures use different names for 23S rRNA (e.g. 9GFT: "23S RNA",
+# 9GGR: "23S ribosomal RNA"), so both variants are included.
+rRNA_name_map <- c(
+  "16S ribosomal RNA"  = "ec_16S_ribosomal_RNA",
+  "23S RNA"            = "ec_23S_RNA",
+  "23S ribosomal RNA"  = "ec_23S_ribosomal_RNA",
+  "5S ribosomal RNA"   = "ec_5S_ribosomal_RNA"
 )
 
-# Source and target FASTA are the same — auto-pairing will produce 1:1 identity pairs
-LO.RP_proximity_df <- ARF::ARF_convert_Ribo3D_pos(
-  source_distance_file = file.path(ecoli_outdir, "Ribosome.3D.6XZA.ARF.minimum_distances.csv"),
-  source_rRNAs_fasta   = ecoli_rRNAs_fasta,
-  target_species       = "ec",
-  target_rRNAs_fasta   = ecoli_rRNAs_fasta,
-  source_positions     = NULL, source_sets = NULL, type = "distances"
-)
+# Build ARF_parse_PDB_ribosome nomenclature from a disome SASA TSV.
+# Maps all copies of each RP chain to the same RP_new name (merged via
+# duplication_resolve = min). Includes HrpA as an additional set.
+build_disome_nomenclature <- function(sasa_tsv) {
+  sasa <- read.table(sasa_tsv, sep = "\t", header = TRUE,
+                     stringsAsFactors = FALSE) |>
+    dplyr::select(auth_chain, entity_type, entity_description) |>
+    dplyr::distinct() |>
+    dplyr::mutate(entity_description = gsub("^'|'$", "", entity_description))
 
-gsea_sets_RP <- ARF::dripARF_get_RP_proximity_sets(
-  RP_proximity_df = LO.RP_proximity_df,
-  rRNAs_fasta     = ecoli_rRNAs_fasta
-)
+  rRNA_rows <- sasa |>
+    dplyr::filter(entity_description %in% names(rRNA_name_map)) |>
+    dplyr::transmute(chainID = auth_chain,
+                     RP_new  = rRNA_name_map[entity_description],
+                     RP_name = entity_description)
+
+  rp_rows <- sasa |>
+    dplyr::filter(grepl("ribosomal (subunit )?protein", entity_description,
+                        ignore.case = TRUE)) |>
+    dplyr::mutate(
+      RP_new = ifelse(
+        grepl("[ubae][A-Z][0-9]+", entity_description),
+        sub(".*([ubae][A-Z][0-9]+).*", "\\1", entity_description),
+        NA_character_
+      )
+    ) |>
+    dplyr::filter(!is.na(RP_new)) |>
+    dplyr::transmute(chainID = auth_chain, RP_new = RP_new,
+                     RP_name = entity_description)
+
+  hrpa_rows <- sasa |>
+    dplyr::filter(grepl("HrpA", entity_description, ignore.case = TRUE)) |>
+    dplyr::transmute(chainID = auth_chain, RP_new = "HrpA",
+                     RP_name = entity_description)
+
+  dplyr::bind_rows(rRNA_rows, rp_rows, hrpa_rows)
+}
+
+# Run or reuse cached ARF_parse_PDB_ribosome for one disome structure.
+run_disome_distances <- function(pdbid, cif_file, rRNA_fasta, sasa_tsv, out_dir) {
+  dist_csv <- file.path(out_dir,
+    sprintf("Ribosome.3D.%s.%s.ARF.minimum_distances.csv", pdbid, pdbid))
+  if (!file.exists(dist_csv)) {
+    nomenclature <- build_disome_nomenclature(sasa_tsv)
+    .silent(ARF::ARF_parse_PDB_ribosome(
+      species                      = "ec",
+      PDBid                        = pdbid,
+      PDB_file                     = cif_file,
+      rRNAs_file                   = rRNA_fasta,
+      PDB_chains_2_RP_nomenclature = nomenclature,
+      download_directory           = out_dir,
+      out_prefix                   = file.path(out_dir, sprintf("Ribosome.3D.%s", pdbid)),
+      duplication_resolve          = min
+    ))
+  }
+  dist_csv
+}
+
+# Liftover one distance CSV to canonical E. coli coordinates.
+liftover_distances <- function(dist_csv, rRNA_fasta) {
+  .silent(ARF::ARF_convert_Ribo3D_pos(
+    source_distance_file = dist_csv,
+    source_rRNAs_fasta   = rRNA_fasta,
+    target_species       = "ec",
+    target_rRNAs_fasta   = ecoli_rRNAs_fasta,
+    source_positions     = NULL, source_sets = NULL, type = "distances"
+  ))
+}
+
+rp_cache_rds <- file.path(ecoli_outdir, "ecoli_rp_cache.rds")
+
+if (file.exists(rp_cache_rds)) {
+  rp_cache           <- readRDS(rp_cache_rds)
+  LO.RP_proximity_df <- rp_cache$LO.RP_proximity_df
+  gsea_sets_RP       <- rp_cache$gsea_sets_RP
+} else {
+  # Convert each liftover df to long format for the merge step.
+  to_long <- function(df) {
+    tidyr::pivot_longer(df, cols = -(1:2), names_to = "RP", values_to = "dist")
+  }
+
+  # ── 6XZA monosome ────────────────────────────────────────────────────────────
+  dist_csv_6xza <- file.path(ecoli_outdir, "Ribosome.3D.6XZA.ARF.minimum_distances.csv")
+  if (!file.exists(dist_csv_6xza))
+    .silent(ARF::ARF_parse_PDB_ribosome(
+      species            = "ec",
+      PDBid              = "6XZA",
+      download_directory = ecoli_outdir,
+      out_prefix         = file.path(ecoli_outdir, "Ribosome.3D")
+    ))
+  LO_6XZA <- liftover_distances(
+    dist_csv   = dist_csv_6xza,
+    rRNA_fasta = file.path(ecoli_outdir, "6XZA.rRNAs.fasta")
+  )
+
+  # ── 9GFT disome ──────────────────────────────────────────────────────────────
+  LO_9GFT <- liftover_distances(
+    dist_csv   = run_disome_distances(
+      pdbid      = "9GFT",
+      cif_file   = file.path(outdir, "9GFT.cif"),
+      rRNA_fasta = file.path(outdir, "9GFT_rRNA.fasta"),
+      sasa_tsv   = file.path(outdir, "9GFT_sasa.tsv"),
+      out_dir    = outdir
+    ),
+    rRNA_fasta = file.path(outdir, "9GFT_rRNA.fasta")
+  )
+
+  # ── 9GGR disome ──────────────────────────────────────────────────────────────
+  ggr_dir <- file.path("testrun/collision_sets", "9GGR")
+  LO_9GGR <- liftover_distances(
+    dist_csv   = run_disome_distances(
+      pdbid      = "9GGR",
+      cif_file   = file.path(ggr_dir, "9GGR.cif"),
+      rRNA_fasta = file.path(ggr_dir, "9GGR_rRNA.fasta"),
+      sasa_tsv   = file.path(ggr_dir, "9GGR_sasa.tsv"),
+      out_dir    = ggr_dir
+    ),
+    rRNA_fasta = file.path(ggr_dir, "9GGR_rRNA.fasta")
+  )
+
+  # ── Merge: min distance per (rRNA, resno, RP) across all three structures ────
+  LO.RP_proximity_df <- dplyr::bind_rows(
+      to_long(LO_6XZA),
+      to_long(LO_9GFT),
+      to_long(LO_9GGR)
+    ) |>
+    dplyr::group_by(rRNA, resno, RP) |>
+    dplyr::summarise(
+      dist = if (all(is.na(dist))) NA_real_ else min(dist, na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    tidyr::pivot_wider(names_from = RP, values_from = dist) |>
+    as.data.frame()
+
+  gsea_sets_RP <- ARF::dripARF_get_RP_proximity_sets(
+    RP_proximity_df = LO.RP_proximity_df,
+    rRNAs_fasta     = ecoli_rRNAs_fasta
+  )
+
+  saveRDS(list(LO.RP_proximity_df = LO.RP_proximity_df,
+               gsea_sets_RP       = gsea_sets_RP),
+          rp_cache_rds)
+}
 ```
 
 ---
 
 ### Single structure
 
-The Quick Start built sets targeting `EscherichiaColi.fa`. For prediction the bedGraph chromosome names are `rRNA_16S`, `rRNA_23S`, `rRNA_5S` — so sets must target `6XZA.rRNAs.fasta` instead. The SASA step is skipped automatically (`overwrite = FALSE` reuses the existing TSV). No `set_name` is supplied, so the output uses the plain `Rib.Col.` / `Col.Int.` names that `dricARF()` expects.
+The Quick Start built sets targeting `EscherichiaColi.fa` (sequence names `ec_16S_rRNA`, `ec_23S_rRNA`, `ec_5S_rRNA`), which matches the bedGraph chromosome names for PRJNA1126309. The SASA step is skipped automatically (`overwrite = FALSE` reuses the existing TSV). No `set_name` is supplied, so the output uses the plain `Rib.Col.` / `Col.Int.` names that `dricARF()` expects.
 
-```{r collision-sets-single, cache=TRUE}
-collision_sets_single <- ARF::ARF_build_collision_sets(
-  PDBid              = "9GFT",
-  target_species     = "ec",
-  target_rRNAs_fasta = ecoli_rRNAs_fasta,
-  output_dir         = "testrun/collision_sets/9GFT",
-  overwrite          = FALSE
-)
-
-gsea_sets_Collision_single <- collision_sets_single$gsea_sets_Collision
+```{r collision-sets-single}
+single_rds <- "testrun/collision_sets/9GFT/gsea_sets_Collision_single.rds"
+if (file.exists(single_rds)) {
+  gsea_sets_Collision_single <- readRDS(single_rds)
+} else {
+  collision_sets_single      <- ARF::ARF_build_collision_sets(
+    PDBid              = "9GFT",
+    target_species     = "ec",
+    target_rRNAs_fasta = ecoli_rRNAs_fasta,
+    output_dir         = "testrun/collision_sets/9GFT",
+    overwrite          = FALSE
+  )
+  gsea_sets_Collision_single <- collision_sets_single$gsea_sets_Collision
+  saveRDS(gsea_sets_Collision_single, single_rds)
+}
 unique(gsea_sets_Collision_single$ont)
 ```
 
@@ -462,15 +626,21 @@ unique(gsea_sets_Collision_single$ont)
 dricarf_single_outdir <- "testrun/dricARF_single"
 dir.create(dricarf_single_outdir, showWarnings = FALSE, recursive = TRUE)
 
-dricARF_single <- ARF::dricARF(
-  samplesFile         = "test_data/Escherichia_coli_PRJNA1126309/riboseq/samples.tsv",
-  rRNAs_fasta         = ecoli_rRNAs_fasta,
-  organism            = NULL,
-  gsea_sets_Collision = gsea_sets_Collision_single,
-  gsea_sets_RP        = gsea_sets_RP,
-  RP_proximity_df     = LO.RP_proximity_df,
-  targetDir           = dricarf_single_outdir
-)
+single_dricarf_rds <- file.path(dricarf_single_outdir, "dricARF_single.rds")
+if (file.exists(single_dricarf_rds)) {
+  dricARF_single <- readRDS(single_dricarf_rds)
+} else {
+  dricARF_single <- .silent(ARF::dricARF(
+    samplesFile         = "test_data/Escherichia_coli_PRJNA1126309/riboseq/samples.tsv",
+    rRNAs_fasta         = ecoli_rRNAs_fasta,
+    organism            = NULL,
+    gsea_sets_Collision = gsea_sets_Collision_single,
+    gsea_sets_RP        = gsea_sets_RP,
+    RP_proximity_df     = LO.RP_proximity_df,
+    targetDir           = dricarf_single_outdir
+  ))
+  saveRDS(dricARF_single, single_dricarf_rds)
+}
 ```
 
 ```{r dricarf-single-results}
@@ -487,20 +657,84 @@ dricARF_single |>
 
 Using two disome structures (9GFT and 9GGR) produces joint `Rib.Col.` and `Col.Int.` sets whose positions are the union across both structures, with fresh Rand null sets. This is more robust than a single structure because positions present in only one structure due to resolution artefacts or model uncertainty are still captured.
 
-```{r collision-sets-pred, cache=TRUE}
-collision_sets_pred <- ARF::ARF_build_collision_sets(
-  PDBid              = c("9GFT", "9GGR"),
-  target_species     = "ec",
-  target_rRNAs_fasta = ecoli_rRNAs_fasta,
-  output_dir         = "testrun/collision_sets",
-  set_name           = c("ec_9gft_disome", "ec_9ggr_disome"),
-  overwrite          = FALSE
-)
-
-gsea_sets_Collision_pred <- collision_sets_pred$gsea_sets_Collision
+```{r collision-sets-pred}
+pred_rds <- "testrun/collision_sets/gsea_sets_Collision_pred.rds"
+if (file.exists(pred_rds)) {
+  gsea_sets_Collision_pred <- readRDS(pred_rds)
+} else {
+  collision_sets_pred      <- ARF::ARF_build_collision_sets(
+    PDBid              = c("9GFT", "9GGR"),
+    target_species     = "ec",
+    target_rRNAs_fasta = ecoli_rRNAs_fasta,
+    output_dir         = "testrun/collision_sets",
+    set_name           = c("ec_9gft_disome", "ec_9ggr_disome"),
+    overwrite          = FALSE
+  )
+  gsea_sets_Collision_pred <- collision_sets_pred$gsea_sets_Collision
+  saveRDS(gsea_sets_Collision_pred, pred_rds)
+}
 
 # Joint sets (plain names) are what dricARF() uses; per-structure sets are also present
 gsea_sets_Collision_pred |>
+  dplyr::filter(!grepl("^Rand", ont)) |>
+  dplyr::count(ont)
+```
+
+```{r ecoli-hrpa-sets}
+hrpa_rds <- "testrun/collision_sets/gsea_sets_HrpA.rds"
+
+if (file.exists(hrpa_rds)) {
+  gsea_sets_HrpA <- readRDS(hrpa_rds)
+} else {
+  # Build per-structure HrpA proximity sets from the existing distance CSVs.
+  # Lifts structure rRNA coordinates → canonical ec positions, keeps only the
+  # HrpA column, and delegates threshold selection to dripARF_get_RP_proximity_sets.
+  build_hrpa_set <- function(dist_csv, rRNA_fasta, set_name) {
+    LO <- .silent(ARF::ARF_convert_Ribo3D_pos(
+      source_distance_file = dist_csv,
+      source_rRNAs_fasta   = rRNA_fasta,
+      target_species       = "ec",
+      target_rRNAs_fasta   = ecoli_rRNAs_fasta,
+      source_positions     = NULL, source_sets = NULL, type = "distances"
+    ))
+    if (!"HrpA" %in% colnames(LO)) {
+      message("No HrpA column in ", basename(dist_csv), " — skipping")
+      return(NULL)
+    }
+    sets <- ARF::dripARF_get_RP_proximity_sets(
+      RP_proximity_df = LO[, c("rRNA", "resno", "HrpA")],
+      rRNAs_fasta     = ecoli_rRNAs_fasta
+    )
+    sets |> dplyr::mutate(
+      ont = sub("^(Rand[0-9]+_)?HrpA$", paste0("\\1", set_name), ont)
+    )
+  }
+
+  sets_9GFT <- build_hrpa_set(
+    dist_csv   = file.path(outdir, "Ribosome.3D.9GFT.9GFT.ARF.minimum_distances.csv"),
+    rRNA_fasta = file.path(outdir, "9GFT_rRNA.fasta"),
+    set_name   = "ec_9gft_disome_HrpA"
+  )
+  sets_9GGR <- build_hrpa_set(
+    dist_csv   = "testrun/collision_sets/9GGR/Ribosome.3D.9GGR.9GGR.ARF.minimum_distances.csv",
+    rRNA_fasta = "testrun/collision_sets/9GGR/9GGR_rRNA.fasta",
+    set_name   = "ec_9ggr_disome_HrpA"
+  )
+
+  # Joint HrpA set: already computed in gsea_sets_RP as the min-distance merge
+  # across 9GFT + 9GGR (6XZA has no HrpA chains). Extract it directly.
+  joint_hrpa <- gsea_sets_RP |>
+    dplyr::filter(grepl("^(Rand[0-9]+_)?HrpA$", ont))
+
+  gsea_sets_HrpA <- dplyr::bind_rows(sets_9GFT, sets_9GGR, joint_hrpa)
+  saveRDS(gsea_sets_HrpA, hrpa_rds)
+}
+
+# Combined collision sets: Rib.Col. / Col.Int. + per-structure and joint HrpA
+gsea_sets_Collision_pred_hrpa <- dplyr::bind_rows(gsea_sets_Collision_pred, gsea_sets_HrpA)
+
+# Foreground set counts including HrpA
+gsea_sets_Collision_pred_hrpa |>
   dplyr::filter(!grepl("^Rand", ont)) |>
   dplyr::count(ont)
 ```
@@ -509,15 +743,21 @@ gsea_sets_Collision_pred |>
 dricarf_outdir <- "testrun/dricARF"
 dir.create(dricarf_outdir, showWarnings = FALSE, recursive = TRUE)
 
-dricARF_results <- ARF::dricARF(
-  samplesFile         = "test_data/Escherichia_coli_PRJNA1126309/riboseq/samples.tsv",
-  rRNAs_fasta         = ecoli_rRNAs_fasta,
-  organism            = NULL,
-  gsea_sets_Collision = gsea_sets_Collision_pred,
-  gsea_sets_RP        = gsea_sets_RP,
-  RP_proximity_df     = LO.RP_proximity_df,
-  targetDir           = dricarf_outdir
-)
+dricarf_rds <- file.path(dricarf_outdir, "dricARF_results.rds")
+if (file.exists(dricarf_rds)) {
+  dricARF_results <- readRDS(dricarf_rds)
+} else {
+  dricARF_results <- .silent(ARF::dricARF(
+    samplesFile         = "test_data/Escherichia_coli_PRJNA1126309/riboseq/samples.tsv",
+    rRNAs_fasta         = ecoli_rRNAs_fasta,
+    organism            = NULL,
+    gsea_sets_Collision = gsea_sets_Collision_pred_hrpa,
+    gsea_sets_RP        = gsea_sets_RP,
+    RP_proximity_df     = LO.RP_proximity_df,
+    targetDir           = dricarf_outdir
+  ))
+  saveRDS(dricARF_results, dricarf_rds)
+}
 ```
 
 ```{r dricarf-multi-results}
@@ -526,6 +766,117 @@ dricARF_results |>
   dplyr::filter(Description %in% c("Rib.Col.", "Col.Int.")) |>
   dplyr::select(Description, comp, RPSEA.NES, RPSEA.NES_randZ, RPSEA.padj) |>
   dplyr::arrange(Description, comp)
+```
+
+```{r ecoli-hrpa-plot, fig.width=7.5, fig.height=1.875}
+# dricARF right-panel style (ES2 vs -log10(padj), quadrant backgrounds).
+# No ORA encoding. Collision sets overlaid as shape=10 (circle+cross).
+# RP sets with ES2>1 and padj<0.05 in WT comparisons labelled at 5pt.
+# Sized for 90% A4 width × ~12.5% A4 height; all comparisons side-by-side.
+
+target_comps <- unique(dricARF_results$comp)
+plot_df      <- dricARF_results
+simple_df    <- ARF::dripARF_simplify_results(plot_df)
+
+set_colors <- c(
+  "Rib.Col."                 = "#d73027",
+  "Col.Int."                 = "#4575b4",
+  "ec_9gft_disome_Rib.Col."  = "#fc8d59",
+  "ec_9gft_disome_Col.Int."  = "#74add1",
+  "ec_9ggr_disome_Rib.Col."  = "#fdae61",
+  "ec_9ggr_disome_Col.Int."  = "#abd9e9",
+  "HrpA"                     = "#7b3294",
+  "ec_9gft_disome_HrpA"      = "#c2a5cf",
+  "ec_9ggr_disome_HrpA"      = "#a6dba0"
+)
+
+rp_df   <- simple_df |> dplyr::filter(!Description %in% names(set_colors))
+high_df <- simple_df |> dplyr::filter( Description %in% names(set_colors))
+
+# [CUT: RP labels — commented out pending review of which RPs to highlight]
+# wt_comps <- target_comps[grepl("^WT_", target_comps)]
+# label_df <- rp_df |> dplyr::filter(comp %in% wt_comps, ES2 > 1, RPSEA.padj < 0.05)
+
+drip_cols <- c("#ECCBAE", "#046C9A", "#D69C4E", "#ABDDDE", "#000000")
+y_thr     <- -log10(0.05)
+rect_df   <- data.frame(comp = target_comps)
+
+# Split collision-set overlay by shape group
+rib_df  <- high_df |> dplyr::filter(grepl("Rib\\.Col\\.", Description))
+col_df  <- high_df |> dplyr::filter(grepl("Col\\.Int\\.", Description))
+hrpa_df <- high_df |> dplyr::filter(grepl("HrpA",         Description))
+
+g_hrpa <- ggplot2::ggplot(rp_df, ggplot2::aes(x = ES2, y = -log10(RPSEA.padj))) +
+  # Quadrant background colours (matches dricARF right panel)
+  ggplot2::geom_rect(data = rect_df, inherit.aes = FALSE,
+    ggplot2::aes(xmin =    1, xmax =  Inf, ymin = y_thr, ymax =  Inf), alpha = 0.10, fill = "green") +
+  ggplot2::geom_rect(data = rect_df, inherit.aes = FALSE,
+    ggplot2::aes(xmin = -Inf, xmax =    1, ymin = y_thr, ymax =  Inf), alpha = 0.10, fill = "red") +
+  ggplot2::geom_rect(data = rect_df, inherit.aes = FALSE,
+    ggplot2::aes(xmin = -Inf, xmax =    1, ymin = -Inf,  ymax = y_thr), alpha = 0.30, fill = "firebrick") +
+  ggplot2::geom_rect(data = rect_df, inherit.aes = FALSE,
+    ggplot2::aes(xmin =    1, xmax =  Inf, ymin = -Inf,  ymax = y_thr), alpha = 0.30, fill = "darkolivegreen3") +
+  # Reference lines
+  ggplot2::geom_hline(yintercept = y_thr, linetype = "dashed", col = drip_cols[5]) +
+  ggplot2::geom_vline(xintercept = 1,     linetype = "dashed", col = drip_cols[5]) +
+  ggplot2::geom_vline(xintercept = 0,                          col = drip_cols[5]) +
+  ggplot2::facet_grid(. ~ comp, scales = "free",
+    labeller = ggplot2::labeller(comp = ggplot2::label_wrap_gen(25))) +
+  # All RP sets as diamonds (single colour, no ORA)
+  ggplot2::geom_point(shape = 18, col = drip_cols[2], size = 1, alpha = 0.5) +
+  # Rib.Col.: circle dot (20) + circle+plus (10) — dricARF default
+  ggplot2::geom_point(data = rib_df,
+    ggplot2::aes(x = ES2, y = -log10(RPSEA.padj), col = Description),
+    inherit.aes = FALSE, alpha = 0.5, size = 1, shape = 20) +
+  ggplot2::geom_point(data = rib_df,
+    ggplot2::aes(x = ES2, y = -log10(RPSEA.padj), col = Description),
+    inherit.aes = FALSE, size = 2, shape = 10) +
+  # Col.Int.: small diamond (18) + diamond+plus (9)
+  ggplot2::geom_point(data = col_df,
+    ggplot2::aes(x = ES2, y = -log10(RPSEA.padj), col = Description),
+    inherit.aes = FALSE, alpha = 0.5, size = 1, shape = 18) +
+  ggplot2::geom_point(data = col_df,
+    ggplot2::aes(x = ES2, y = -log10(RPSEA.padj), col = Description),
+    inherit.aes = FALSE, size = 2, shape = 9) +
+  # HrpA: filled triangle (17) + Star-of-David (11)
+  ggplot2::geom_point(data = hrpa_df,
+    ggplot2::aes(x = ES2, y = -log10(RPSEA.padj), col = Description),
+    inherit.aes = FALSE, alpha = 0.5, size = 1, shape = 17) +
+  ggplot2::geom_point(data = hrpa_df,
+    ggplot2::aes(x = ES2, y = -log10(RPSEA.padj), col = Description),
+    inherit.aes = FALSE, size = 2, shape = 11) +
+  # [CUT: RP labels — commented out pending review of which RPs to highlight]
+  # ggrepel::geom_text_repel(
+  #   data        = label_df,
+  #   ggplot2::aes(label = Description),
+  #   inherit.aes = TRUE, col = "black",
+  #   size = 1.76, force = 3, max.overlaps = 100, min.segment.length = 0
+  # ) +
+  ggplot2::scale_color_manual(values = set_colors, name = NULL) +
+  ggplot2::guides(col = ggplot2::guide_legend(ncol = 1)) +
+  ggplot2::theme_bw() +
+  ggplot2::theme(
+    text              = ggplot2::element_text(size = 6),
+    axis.text         = ggplot2::element_text(size = 6),
+    axis.title        = ggplot2::element_text(size = 6),
+    strip.text        = ggplot2::element_text(size = 6),
+    legend.text       = ggplot2::element_text(size = 6),
+    legend.position   = "right",
+    legend.key.width  = ggplot2::unit(3, "pt"),
+    legend.key.height = ggplot2::unit(10, "pt"),
+    legend.margin     = ggplot2::margin(0, 0, 0, 0),
+    plot.margin       = ggplot2::margin(0.05, 0.1, 0.05, 0.05, "cm")
+  ) +
+  ggplot2::xlab("Enrichment Score 2 (NES->Z-score within random sets)") +
+  ggplot2::ylab(expression(-log[10](RPSEA~padj))) +
+  ggplot2::ggtitle("dricARF: E. coli HrpA and SmrB depletion")
+
+print(g_hrpa)
+ggplot2::ggsave(
+  filename = file.path(dricarf_outdir, "dricARF_ecoli_hrpA_plot.pdf"),
+  plot     = g_hrpa,
+  width    = 7.5, height = 1.875
+)
 ```
 
 ---
@@ -560,6 +911,7 @@ The conversion table maps auth chain IDs to RP names. It is derived from the PDB
 | Column | Description |
 |---|---|
 | `names` | Full FASTA header |
+| `ID` | First pipe-delimited field (e.g. `9GFT_A`) |
 | `chainID` | Auth chain ID (comma-separated for multi-chain entries) |
 | `RP_name` | Raw protein name from the header |
 | `RP_new` | Cleaned RP name (spaces replaced with underscores) |
@@ -596,6 +948,7 @@ ARF_build_collision_sets(
   include_hydrogen     = FALSE,
   zero_tolerance       = 1e-8,
   precision            = 4L,
+  select_fn            = function(x) as.numeric(scale(x)) > 1.64,  # see ARF_build_SASA_candidates()
   duplication_resolve  = min,
   n_copies             = 2L,   # 2L = disome cross-ribosome distances; 1L = monosome RP-proximity
   envname              = getOption("ARF.python.envname", "sasa-python"),
@@ -669,13 +1022,21 @@ ARF_parse_structure_fasta(
 
 ### `ARF_build_SASA_candidates()`
 
-Reads the cleaned SASA `.tsv`, filters to rRNA chains, and computes per-residue burial metrics. Returns a `data.frame` used by the set-building functions.
+Reads the cleaned SASA `.tsv`, filters to rRNA chains, computes per-residue differential SASA (max − min across chains), and applies `select_fn` to decide which positions are retained as Rib.Col. candidates. Returns a `data.frame` used by the set-building functions.
 
 ```{r eval=FALSE}
 ARF_build_SASA_candidates(
   output_file,       # path to cleaned SASA .tsv
   rRNAs,             # character vector of rRNA names without species prefix
-  target_species     # two-letter species prefix
+  target_species,    # two-letter species prefix
+  # select_fn: function(x) → logical vector. x is the sasa_A2_diff vector
+  # (all non-NA positions). Return TRUE to keep a position. Examples:
+  select_fn = function(x) as.numeric(scale(x)) > 1.64,       # default: z-score > 1.64
+  # select_fn = function(x) x > quantile(x, 0.90, na.rm = TRUE),  # top 10%
+  # select_fn = function(x) {                                       # log z-score, zeros excluded
+  #   pos <- x > 0; z <- rep(NA_real_, length(x))
+  #   z[pos] <- as.numeric(scale(log(x[pos]))); !is.na(z) & z > 1.64
+  # }
 )
 ```
 

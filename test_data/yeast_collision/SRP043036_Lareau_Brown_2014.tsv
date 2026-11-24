@@ -1,0 +1,13 @@
+sampleName	bedGraphFile	group
+Ctrl_1	test_data/yeast_collision/SRP043036/SRR1363412.bedGraph	CTRL
+Ctrl_2	test_data/yeast_collision/SRP043036/SRR1363413.bedGraph	CTRL
+Ctrl_3	test_data/yeast_collision/SRP043036/SRR1363414.bedGraph	CTRL
+CHX_1	test_data/yeast_collision/SRP043036/SRR1363415.bedGraph	CHX
+CHX_2	test_data/yeast_collision/SRP043036/SRR1363416.bedGraph	CHX
+ANI_1A	test_data/yeast_collision/SRP043036/SRR1363417.bedGraph	ANI
+ANI_1B	test_data/yeast_collision/SRP043036/SRR1363418.bedGraph	ANI
+ANI_2	test_data/yeast_collision/SRP043036/SRR1363419.bedGraph	ANI
+M10_3AT_1	test_data/yeast_collision/SRP043036/SRR1363420.bedGraph	M10_3AT
+M10_3AT_2	test_data/yeast_collision/SRP043036/SRR1363421.bedGraph	M10_3AT
+M60_3AT_1	test_data/yeast_collision/SRP043036/SRR1363422.bedGraph	M60_3AT
+M60_3AT_2	test_data/yeast_collision/SRP043036/SRR1363423.bedGraph	M60_3AT

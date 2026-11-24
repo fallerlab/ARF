@@ -40,7 +40,7 @@ If \code{NULL}, auto-calculated thresholds are used (see \code{dripARF_get_RP_pr
 provide for custom organisms via \code{ARF_parse_PDB_ribosome()}).}
 }
 \value{
-A data.frame combining \code{dripARF_predict_heterogenity()} results across all supplied
+A data.frame combining \code{dripARF_predict_heterogeneity()} results across all supplied
 thresholds, with an additional \code{threshold} column identifying which threshold combination
 was used.
 }

@@ -60,11 +60,12 @@ ARF_check_organism <- function(organism) {
     message("Choose a valid organism. hs (Homo sapiens, human), mm (Mus musculus, mouse), sc (Sacchramyces cerivisae)
           or run ARF_parse_PDB_ribosome() with your PDB id and pass its output file to the required function.\n")
     
-    ribosome_PDBs <- list(plant=c("8B2L"), tomato=c("7QIZ"), maize=c("4V7E"),
+    ribosome_PDBs <- list(tobacco=c("8B2L"), tomato=c("7QIZ"), wheat=c("4V7E"),
                           Staphylococcus_aureus=c("6S0X","6S13"),
                           Bacillus_subtilis=c("3J9W"),
                           ecoli=c("4V9D","7UG7","7OTC","7TOS","6XZA","6XZB","7K00"),
-                          thermophilus=c("6QNQ","6QNR","4V8P","4BTS"),
+                          Thermus_thermophilus=c("6QNQ","6QNR"),
+                          Tetrahymena_thermophila=c("4V8P","4BTS"),
                           yeast=c("5M1J","4V88","7NRD","7NRC","6SNT","7TOP","7TOO","6T4Q","6T7I","6T7T"),
                           human=c("6QZP", "6Y0G", "6Y2L", "6Y57","5AJ0","7F5S","7TQL","4V6X"),
                           rabbit=c("7QWQ","7QWS","7QWR","7ZJX","7ZJW","7UCK","7UCJ","7TOR","7TOQ"),
@@ -100,9 +101,11 @@ ARF_check_organism <- function(organism) {
 #'   i.e. take the minimum distance across duplicate chains).
 #' @return A data.frame (\code{RP_proximity_df}) with rows = rRNA positions (row names formatted as
 #'   \code{rRNA_resno}) and columns = ribosomal protein names, containing minimum Euclidean distances
-#'   (Angstroms) from each rRNA N1 atom to each RP alpha-carbon. Two CSV files are also written:
-#'   \code{<out_prefix>.<PDBid>.ARF.minimum_distances.csv} (long format) and
-#'   \code{<out_prefix>.<PDBid>.ARF.minDist_matrix.csv} (wide matrix).
+#'   (Angstroms) from each rRNA N1 atom to each RP alpha-carbon. Three CSV files are also written:
+#'   \code{<out_prefix>.<PDBid>.ARF.minimum_distances.csv} (long format),
+#'   \code{<out_prefix>.<PDBid>.ARF.minDist_matrix.csv} (wide matrix), and
+#'   \code{<out_prefix>.<PDBid>.ARF.rRNA_resno_map.csv} (mapping of resolved auth residue numbers
+#'   to sequential FASTA positions; auto-detected by \code{ARF_convert_Ribo3D_pos()}).
 #' @seealso \code{\link{ARF_convert_Ribo3D_pos}}, \code{\link{dripARF_get_RP_proximity_sets}}
 #' @keywords PDB ribosome 3D distances
 #' @export
@@ -122,8 +125,8 @@ ARF_parse_PDB_ribosome <- function(species, PDBid, PDB_file=NULL, rRNAs_file=NUL
     chainData <- PDB_chains_2_RP_nomenclature
     if(sum(c("RP_new","RP_name","chainID")%in%colnames(chainData))!=3)
       stop(paste("Given nomenclature data.frame is incomplete."))
-  } else if(PDBid %in% ARF:::RP_nomenclature_map$PDB_id){
-    chainData <- ARF:::RP_nomenclature_map %>% dplyr::filter(PDB_id==PDBid)
+  } else if(PDBid %in% RP_nomenclature_map$PDB_id){
+    chainData <- RP_nomenclature_map %>% dplyr::filter(PDB_id==PDBid)
   } else
     stop(paste("PDB_id", PDB_id, "is not within the default nomenclature, please provide nomenclature data.frame for this run."))
   
@@ -155,16 +158,21 @@ ARF_parse_PDB_ribosome <- function(species, PDBid, PDB_file=NULL, rRNAs_file=NUL
                              }
                              return(paste(unique(split_out),collapse = ","))
                            })
-    seqs$chainType <- sapply(seqs$chainID, 
+    seqs$chainType <- sapply(seqs$chainID,
                               FUN = function(x){
                                 split_out <- c()
-                                splittedx <- strsplit(x,split = ",",fixed = T)[[1]]
+                                splittedx <- strsplit(x, split = ",", fixed = T)[[1]]
                                 for (split in splittedx){
-                                  if ((split!="") && (sum(grepl(chainData$chainID, pattern = split,fixed = T))>0)) {
-                                    split_out <- c(split_out,
-                                                   chainData$RP_new[which(grepl(chainData$chainID,pattern = split,fixed = T))])}
+                                  if (split == "") next
+                                  # exact token match: split must equal one of the
+                                  # comma-separated tokens in chainData$chainID
+                                  chain_match <- vapply(chainData$chainID, function(cid)
+                                    split %in% strsplit(cid, ",", fixed = TRUE)[[1]],
+                                    logical(1))
+                                  if (any(chain_match))
+                                    split_out <- c(split_out, chainData$RP_new[chain_match])
                                 }
-                                return(paste(unique(split_out),collapse = ","))
+                                return(paste(unique(split_out), collapse = ","))
                               })
     rRNAs_indexes <- which(grepl(pattern = "rRNA", x = seqs$chainType, fixed = T))
     rRNA_seq_set <- Biostrings::BStringSet(seq_set[rRNAs_indexes])
@@ -208,7 +216,7 @@ ARF_parse_PDB_ribosome <- function(species, PDBid, PDB_file=NULL, rRNAs_file=NUL
                        lapply(1:nrow(rRNA_data), 
                               FUN = function(k){
                                 if(k %% 100 == 1){
-                                  cat(paste("\rCalculating RP-rRNA distances %", round(100*k/nrow(rRNA_data))))
+                                  message("\rCalculating RP-rRNA distances % ", round(100*k/nrow(rRNA_data)), appendLF = FALSE)
                                   flush.console() 
                                 }
                                 
@@ -236,6 +244,56 @@ ARF_parse_PDB_ribosome <- function(species, PDBid, PDB_file=NULL, rRNAs_file=NUL
     dplyr::ungroup()%>%dplyr::arrange(RP,RNA_molecule,RNA_residue)
   
   readr::write_csv(FinalData_clean, paste0(out_prefix,".",PDBid, ".ARF.minimum_distances.csv"))
+
+  # Build auth_resno → seq_id map from _pdbx_poly_seq_scheme.
+  # seq_id counts every entity residue (resolved or not), matching the RCSB FASTA.
+  # Using seq_along(resolved N1 atoms) is wrong when the FASTA contains positions
+  # for unresolved residues.
+  cif_lines <- readLines(PDB_file, warn = FALSE)
+  hdr_idx   <- grep("^_pdbx_poly_seq_scheme\\.", cif_lines)
+  auth_to_seqid <- list()
+  if (length(hdr_idx) > 0) {
+    col_names  <- trimws(sub("^_pdbx_poly_seq_scheme\\.", "", cif_lines[hdr_idx]))
+    seq_id_col <- which(col_names == "seq_id")
+    auth_col   <- which(col_names == "auth_seq_num")
+    strand_col <- which(col_names == "pdb_strand_id")
+    if (length(seq_id_col) && length(auth_col) && length(strand_col)) {
+      data_start <- max(hdr_idx) + 1L
+      data_lines <- cif_lines[data_start:length(cif_lines)]
+      end_at <- grep("^#|^loop_|^_", data_lines)
+      if (length(end_at)) data_lines <- data_lines[seq_len(min(end_at) - 1L)]
+      data_lines <- data_lines[nzchar(trimws(data_lines))]
+      for (ln in data_lines) {
+        p     <- strsplit(trimws(ln), "\\s+")[[1]]
+        ncols <- max(seq_id_col, auth_col, strand_col)
+        if (length(p) < ncols) next
+        auth_v <- suppressWarnings(as.integer(p[auth_col]))
+        seq_v  <- suppressWarnings(as.integer(p[seq_id_col]))
+        if (is.na(auth_v) || is.na(seq_v)) next
+        ch <- p[strand_col]
+        if (is.null(auth_to_seqid[[ch]])) auth_to_seqid[[ch]] <- integer(0)
+        auth_to_seqid[[ch]][as.character(auth_v)] <- seq_v
+      }
+    }
+  }
+
+  # Write companion file: auth_resno → fasta_pos (= poly_seq_scheme seq_id).
+  resno_map <- do.call(rbind, lapply(unique(rRNA_data$RP), function(rna) {
+    sub_df   <- rRNA_data[rRNA_data$RP == rna, ]
+    auth_pos <- sort(unique(sub_df$resno))
+    chains   <- unique(sub_df$RNA_chain)
+    fasta_pos <- vapply(auth_pos, function(a) {
+      for (ch in chains) {
+        v <- auth_to_seqid[[ch]][as.character(a)]
+        if (!is.null(v) && !is.na(v)) return(v)
+      }
+      NA_integer_
+    }, integer(1))
+    if (all(is.na(fasta_pos))) fasta_pos <- seq_along(auth_pos)
+    data.frame(RNA_molecule = rna, auth_resno = auth_pos,
+               fasta_pos = fasta_pos, stringsAsFactors = FALSE)
+  }))
+  readr::write_csv(resno_map, paste0(out_prefix,".",PDBid, ".ARF.rRNA_resno_map.csv"))
   
   RP_proximity_df <- reshape2::dcast(FinalData_clean, RNA_molecule+RNA_residue~RP, 
                                      value.var="distance", fun.aggregate = duplication_resolve)
@@ -338,11 +396,11 @@ ARF_parse_PDB_ribosome <- function(species, PDBid, PDB_file=NULL, rRNAs_file=NUL
   for (pair in pairs_raw) {
     src_nm <- pair[1]; tgt_nm <- pair[2]
     if (!src_nm %in% names(src_rRNAs)) {
-      warning("Liftover: source '", src_nm, "' not in extdata FASTA — skipped.", call. = FALSE)
+      warning("Liftover: source '", src_nm, "' not in extdata FASTA; skipped.", call. = FALSE)
       next
     }
     if (!tgt_nm %in% names(tgt_rRNAs)) {
-      warning("Liftover: target '", tgt_nm, "' not in user FASTA — skipped.", call. = FALSE)
+      warning("Liftover: target '", tgt_nm, "' not in user FASTA; skipped.", call. = FALSE)
       next
     }
     aln <- strsplit(as.character(
@@ -436,10 +494,21 @@ ARF_parse_PDB_ribosome <- function(species, PDBid, PDB_file=NULL, rRNAs_file=NUL
 #'   one per sequence in \code{source_fasta}, in the same format as the
 #'   \code{rRNA_pairs} argument accepted by the pipeline functions.
 #'
+#' @examples
+#' auto_pair_rRNAs(
+#'   system.file("extdata", "4V6X_human_rRNAs.fa", package = "ARF"),
+#'   system.file("extdata", "mouse_rRNAs.fa", package = "ARF"))
 #' @export
 auto_pair_rRNAs <- function(source_fasta, target_fasta) {
     source_seqs <- Biostrings::readBStringSet(source_fasta)
     target_seqs <- Biostrings::readBStringSet(target_fasta)
+
+    multi_word <- c(names(source_seqs), names(target_seqs))
+    multi_word <- multi_word[grepl(" ", multi_word, fixed = TRUE)]
+    if (length(multi_word) > 0L)
+        message("auto_pair_rRNAs: the following FASTA headers contain spaces; ",
+                "only the first word is used for matching:\n",
+                paste(" ", multi_word, collapse = "\n"))
 
     names(source_seqs) <- vapply(
         strsplit(names(source_seqs), " ", fixed = TRUE), `[`, character(1L), 1L
@@ -471,7 +540,7 @@ auto_pair_rRNAs <- function(source_fasta, target_fasta) {
     })
 
     message("Auto-paired rRNAs:")
-    for (p in pairs) message("  ", p[1L], " ↔ ", p[2L])
+    for (p in pairs) message("  ", p[1L], " <-> ", p[2L])
 
     pairs
 }
@@ -500,6 +569,11 @@ auto_pair_rRNAs <- function(source_fasta, target_fasta) {
 #'   (alternative input).
 #' @param type Which output to return. Currently \code{'distances'} (returns wide
 #'   \code{RP_proximity_df}) or \code{'positionset'} (returns a named list of target position vectors).
+#' @param source_cif_file Optional fallback path to the mmCIF (.cif) file for the source structure,
+#'   used only when no \code{rRNA_resno_map.csv} companion file is found alongside the distance CSV.
+#'   Structures parsed with the current version of \code{ARF_parse_PDB_ribosome()} automatically
+#'   produce the companion file, making this parameter unnecessary. It exists for backward
+#'   compatibility with structures parsed by older versions that did not write the companion file.
 #' @return If \code{type='distances'}: a wide data.frame (\code{RP_proximity_df}) equivalent to that
 #'   from \code{ARF_parse_PDB_ribosome()}, with coordinates lifted over to the target organism. Also
 #'   writes two CSV files analogous to those from \code{ARF_parse_PDB_ribosome()}. If
@@ -516,7 +590,8 @@ auto_pair_rRNAs <- function(source_fasta, target_fasta) {
 #' }
 ARF_convert_Ribo3D_pos <- function(source_distance_file, source_rRNAs_fasta,
                                    target_species, target_rRNAs_fasta, rRNA_pairs = NULL,
-                                   source_positions = NULL, source_sets = NULL, type = "distances") {
+                                   source_positions = NULL, source_sets = NULL, type = "distances",
+                                   source_cif_file = NULL) {
   # dplyr hack for %>%
   `%>%` <- magrittr::`%>%`
   
@@ -562,18 +637,83 @@ ARF_convert_Ribo3D_pos <- function(source_distance_file, source_rRNAs_fasta,
     }
   }
 
+  # Build auth_resno → FASTA-position maps so the alignment vector is indexed correctly.
+  # Priority: companion rRNA_resno_map.csv written by ARF_parse_PDB_ribosome (auto-detected
+  # from the distance file path), then source_cif_file as a fallback for structures parsed
+  # with an older version of ARF that did not write the companion file.
+  auth_to_fasta_pos <- list()
+
+  resno_map_file <- sub("minimum_distances\\.csv$", "rRNA_resno_map.csv", source_distance_file)
+  if (file.exists(resno_map_file)) {
+    resno_map_df <- utils::read.csv(resno_map_file, stringsAsFactors = FALSE)
+    for (rna in unique(resno_map_df$RNA_molecule)) {
+      sub_map <- resno_map_df[resno_map_df$RNA_molecule == rna, ]
+      auth_to_fasta_pos[[rna]] <- stats::setNames(sub_map$fasta_pos,
+                                                   as.character(sub_map$auth_resno))
+    }
+  } else if (!is.null(source_cif_file) && file.exists(source_cif_file)) {
+    cif_lines <- readLines(source_cif_file, warn = FALSE)
+    hdr_idx   <- grep("^_pdbx_poly_seq_scheme\\.", cif_lines)
+    if (length(hdr_idx) > 0) {
+      col_names  <- trimws(sub("^_pdbx_poly_seq_scheme\\.", "", cif_lines[hdr_idx]))
+      seq_id_col <- which(col_names == "seq_id")
+      auth_col   <- which(col_names == "auth_seq_num")
+      strand_col <- which(col_names == "pdb_strand_id")
+      data_start <- max(hdr_idx) + 1L
+      data_lines <- cif_lines[data_start:length(cif_lines)]
+      end_at <- grep("^#|^loop_|^_", data_lines)
+      if (length(end_at)) data_lines <- data_lines[seq_len(min(end_at) - 1L)]
+      data_lines <- data_lines[nzchar(trimws(data_lines))]
+      chain_maps <- list()
+      for (ln in data_lines) {
+        p     <- strsplit(trimws(ln), "\\s+")[[1]]
+        if (length(p) < max(seq_id_col, auth_col, strand_col)) next
+        auth_v <- suppressWarnings(as.integer(p[auth_col]))
+        seq_v  <- suppressWarnings(as.integer(p[seq_id_col]))
+        if (is.na(auth_v) || is.na(seq_v)) next
+        chain  <- p[strand_col]
+        if (is.null(chain_maps[[chain]])) chain_maps[[chain]] <- list()
+        chain_maps[[chain]][[as.character(auth_v)]] <- seq_v
+      }
+      for (rna_name in names(source_rRNAs)) {
+        fasta_len <- Biostrings::width(source_rRNAs[rna_name])
+        matching  <- names(chain_maps)[sapply(chain_maps, length) == fasta_len]
+        if (length(matching) == 1L)
+          auth_to_fasta_pos[[rna_name]] <- chain_maps[[matching]]
+      }
+    }
+  }
+
   # Create the target distance data frame by liftovering the source below
   source_distance_df <- read.csv2(source_distance_file,header = TRUE,sep = ",",stringsAsFactors = FALSE)
   target_distance_df <- NULL
 
   for (pair in rRNA_pairs) {
     source_temp_df <- source_distance_df%>%dplyr::filter(RNA_molecule==pair[1])%>%dplyr::mutate(distance=as.numeric(distance))
+    if (nrow(source_temp_df) == 0L) {
+      message("  Skipping pair (", pair[1], " -> ", pair[2],
+              "): no rows in distance CSV for this rRNA.")
+      next
+    }
     source_residues <- unique(source_temp_df$RNA_residue)
-    target_residues <- s_2_t[[pair[1]]][source_residues]
-    
+
+    # Convert auth residue numbers to FASTA sequential positions if mapping available
+    a2f <- auth_to_fasta_pos[[pair[1]]]
+    if (!is.null(a2f)) {
+      fasta_pos     <- as.integer(a2f[as.character(source_residues)])
+      target_residues <- s_2_t[[pair[1]]][fasta_pos]
+    } else {
+      target_residues <- s_2_t[[pair[1]]][source_residues]
+    }
+
     # take all source positions and transform using s2t vector
-    target_temp_df <- source_temp_df%>%dplyr::filter(RNA_residue%in%source_residues[!is.na(target_residues)])%>%
-      dplyr::mutate(RNA_residue=s_2_t[[pair[1]]][RNA_residue], RNA_molecule=pair[2])
+    if (!is.null(a2f)) {
+      target_temp_df <- source_temp_df%>%dplyr::filter(RNA_residue%in%source_residues[!is.na(target_residues)])%>%
+        dplyr::mutate(RNA_residue=s_2_t[[pair[1]]][as.integer(a2f[as.character(RNA_residue)])], RNA_molecule=pair[2])
+    } else {
+      target_temp_df <- source_temp_df%>%dplyr::filter(RNA_residue%in%source_residues[!is.na(target_residues)])%>%
+        dplyr::mutate(RNA_residue=s_2_t[[pair[1]]][RNA_residue], RNA_molecule=pair[2])
+    }
     
     # find source noVal intervals
     vec <- which(!(1:max(source_temp_df$RNA_residue))%in%source_temp_df$RNA_residue)  

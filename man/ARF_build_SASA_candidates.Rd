@@ -4,7 +4,12 @@
 \alias{ARF_build_SASA_candidates}
 \title{Build SASA candidate residue set from SASA annotations}
 \usage{
-ARF_build_SASA_candidates(output_file, rRNAs, target_species)
+ARF_build_SASA_candidates(
+  output_file,
+  rRNAs,
+  target_species,
+  select_fn = function(x) as.numeric(scale(x)) > 1.64
+)
 }
 \arguments{
 \item{output_file}{Path to the SASA TSV (written by \code{ARF_run_SASA}).}
@@ -12,13 +17,64 @@ ARF_build_SASA_candidates(output_file, rRNAs, target_species)
 \item{rRNAs}{Character vector of rRNA entity description names.}
 
 \item{target_species}{Character. Species prefix for the rRNA labels.}
+
+\item{select_fn}{A function \code{function(x)} that receives the numeric
+vector of \code{sasa_A2_diff} values for all rRNA residues (Å²) and
+returns a logical vector of the same length: \code{TRUE} to retain a
+residue as a candidate, \code{FALSE} or \code{NA} to exclude it.
+
+The function has complete control over how the vector is transformed,
+normalised, and thresholded.  Common recipes:
+
+\describe{
+\item{Default — z-score of raw differential SASA, threshold 1.64
+(matches the original SASA_3D analysis):}{
+\preformatted{function(x) as.numeric(scale(x)) > 1.64}}
+\item{Z-score computed only on positions with positive differential
+SASA (excludes positions where both copies have identical exposure):}{
+\preformatted{function(x) {
+  pos <- x > 0
+  z   <- rep(NA_real_, length(x))
+  z[pos] <- as.numeric(scale(x[pos]))
+  !is.na(z) & z > 1.64
+}}}
+\item{Z-score of log-transformed differential SASA (reduces right
+skew from outliers); zeros are excluded because \code{log(0)} is
+undefined:}{
+\preformatted{function(x) {
+  pos <- x > 0
+  z   <- rep(NA_real_, length(x))
+  z[pos] <- as.numeric(scale(log(x[pos])))
+  !is.na(z) & z > 1.64
+}}}
+\item{Top 10\\% by raw differential SASA (percentile cut, no
+distributional assumptions):}{
+\preformatted{function(x) x > quantile(x, 0.90, na.rm = TRUE)}}
+}}
 }
 \value{
-data.frame with columns \code{rRNA}, \code{auth_seq_id},
-\code{sasa_A2_diff}, \code{n}, \code{sasa_A2_diff_z}.
+data.frame with columns: \code{rRNA} (rRNA identity prefixed with
+\code{target_species}), \code{label_seq_id} (sequential entity position
+= FASTA position, used for liftover in
+\code{\link{dricARF_build_SASA_set}}), \code{sasa_A2_diff} (max − min
+SASA across chains, Å²), and \code{n} (number of chains contributing to
+that residue's range).  Only residues for which \code{select_fn} returns
+\code{TRUE} are included.
 }
 \description{
-Reads the TSV produced by \code{\link{ARF_run_SASA}}, labels each residue
-with its rRNA identity, and returns residues where the z-transformed
-differential SASA (max - min across chains), log-transformed, exceeds 1.0 (F1-optimised threshold).
+Reads the TSV produced by \code{\link{ARF_run_SASA}}, computes the
+per-residue differential SASA (max − min across all chains of the same
+residue), and returns the residues selected by \code{select_fn} as
+Rib.Col. candidates.
+}
+\examples{
+\dontrun{
+cand <- ARF_build_SASA_candidates(
+  output_file    = "9GFT_sasa.tsv",
+  rRNAs          = c("5S_ribosomal_RNA", "16S_ribosomal_RNA", "23S_RNA"),
+  target_species = "ec")
+# stricter threshold
+cand <- ARF_build_SASA_candidates("9GFT_sasa.tsv", rRNAs = "23S_RNA",
+  target_species = "ec", select_fn = function(x) as.numeric(scale(x)) > 2.33)
+}
 }

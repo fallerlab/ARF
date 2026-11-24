@@ -35,3 +35,9 @@ If local file paths are supplied they are returned as-is (with an existence
 check).  Otherwise the files are downloaded from RCSB into
 \code{download_directory}.
 }
+\examples{
+\dontrun{
+files <- ARF_download_structure_files("9GFT", download_directory = tempdir())
+files$PDB_file; files$fasta_file
+}
+}

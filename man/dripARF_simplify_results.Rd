@@ -13,7 +13,7 @@ dripARF_simplify_results(
 )
 }
 \arguments{
-\item{dripARF_results}{dripARF results data.frame as returned by \code{dripARF_predict_heterogenity()}.}
+\item{dripARF_results}{dripARF results data.frame as returned by \code{dripARF_predict_heterogeneity()}.}
 
 \item{randZscore_thr}{Z-score threshold for the RPSEA NES relative to its randomised control
 sets. An RP passes this filter when its NES z-score is >= this value (default: 1).}
@@ -44,7 +44,7 @@ dripARF_simplify_results(dripARF_results)
 }
 }
 \seealso{
-\code{\link{dripARF_predict_heterogenity}}, \code{\link{dripARF_result_scatterplot}},
+\code{\link{dripARF_predict_heterogeneity}}, \code{\link{dripARF_result_scatterplot}},
 \code{\link{dripARF_result_heatmap}}
 }
 \keyword{dripARF}

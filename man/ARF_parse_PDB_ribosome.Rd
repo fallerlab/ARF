@@ -44,9 +44,11 @@ i.e. take the minimum distance across duplicate chains).}
 \value{
 A data.frame (\code{RP_proximity_df}) with rows = rRNA positions (row names formatted as
 \code{rRNA_resno}) and columns = ribosomal protein names, containing minimum Euclidean distances
-(Angstroms) from each rRNA N1 atom to each RP alpha-carbon. Two CSV files are also written:
-\code{<out_prefix>.<PDBid>.ARF.minimum_distances.csv} (long format) and
-\code{<out_prefix>.<PDBid>.ARF.minDist_matrix.csv} (wide matrix).
+(Angstroms) from each rRNA N1 atom to each RP alpha-carbon. Three CSV files are also written:
+\code{<out_prefix>.<PDBid>.ARF.minimum_distances.csv} (long format),
+\code{<out_prefix>.<PDBid>.ARF.minDist_matrix.csv} (wide matrix), and
+\code{<out_prefix>.<PDBid>.ARF.rRNA_resno_map.csv} (mapping of resolved auth residue numbers
+to sequential FASTA positions; auto-detected by \code{ARF_convert_Ribo3D_pos()}).
 }
 \description{
 Downloads a CIF structure file from RCSB for the given PDB ID (or uses a supplied CIF

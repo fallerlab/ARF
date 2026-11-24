@@ -24,6 +24,7 @@ ARF_build_collision_sets(
   include_hydrogen = FALSE,
   zero_tolerance = 1e-08,
   precision = 4L,
+  select_fn = function(x) as.numeric(scale(x)) > 1.64,
   duplication_resolve = min,
   n_copies = 2L,
   envname = getOption("ARF.python.envname", "sasa-python"),
@@ -54,9 +55,9 @@ rRNA FASTA; the second must match a header in \code{target_rRNAs_fasta}.}
 \item{output_dir}{Character. Directory for all outputs.
 Default: \code{getwd()}.}
 
-\item{set_name}{Character or \code{NULL}. When supplied, all \code{ont}
-values in the returned sets are prefixed with this string (e.g.
-\code{"ec_9gft_disome"} turns \code{"Rib.Col."} into
+\item{set_name}{Character or \code{NULL}. When supplied, all
+\code{ont} values in the returned sets are prefixed with this string
+(e.g. \code{"ec_9gft_disome"} turns \code{"Rib.Col."} into
 \code{"ec_9gft_disome_Rib.Col."}). Useful when combining sets from
 multiple structures with \code{dplyr::bind_rows()}.}
 
@@ -78,6 +79,11 @@ multiple structures with \code{dplyr::bind_rows()}.}
 \item{zero_tolerance}{Numeric.}
 
 \item{precision}{Integer. Decimal places in TSV output.}
+
+\item{select_fn}{Function. Passed to
+\code{\link{ARF_build_SASA_candidates}}. See that function's documentation
+for the full interface and common recipes. Default: z-score of raw
+differential SASA, threshold 1.64 (matches the original SASA_3D analysis).}
 
 \item{duplication_resolve}{Function for resolving duplicate distances.
 Default: \code{min}.}
@@ -122,6 +128,15 @@ custom intermediate inspection, use the individual functions
 (\code{\link{ARF_run_SASA}}, \code{\link{ARF_parse_structure_fasta}},
 \code{\link{ARF_build_SASA_candidates}}, \code{\link{dricARF_build_SASA_set}},
 \code{\link{ARF_build_ColInt_set}}) directly.
+}
+\examples{
+\dontrun{
+ec_fa <- system.file("extdata", "EscherichiaColi.fa", package = "ARF")
+sets <- ARF_build_collision_sets(PDBid = "9GFT", target_species = "ec",
+                                 target_rRNAs_fasta = ec_fa,
+                                 output_dir = "ecoli_sets")
+head(sets$gsea_sets_Collision)
+}
 }
 \seealso{
 \code{\link{ARF_run_SASA}}, \code{\link{ARF_parse_structure_fasta}},

@@ -1,0 +1,14 @@
+sampleName	bedGraphFile	group
+WT.0hr_rep1	test_data/yeast_collision/SRP188933/SRR8756003.bedGraph	WT.0hr
+WT.0hr_rep2	test_data/yeast_collision/SRP188933/SRR8756004.bedGraph	WT.0hr
+WT.1hr	test_data/yeast_collision/SRP188933/SRR8756005.bedGraph	WT.1hr
+WT.2hr	test_data/yeast_collision/SRP188933/SRR8756006.bedGraph	WT.2hr
+WT.4hr	test_data/yeast_collision/SRP188933/SRR8756007.bedGraph	WT.4hr
+eS7_WT.0hr_rep1	test_data/yeast_collision/SRP188933/SRR8756008.bedGraph	eS7_WT.0hr
+eS7_WT.0hr_rep2	test_data/yeast_collision/SRP188933/SRR8756009.bedGraph	eS7_WT.0hr
+eS7_WT.4hr_rep1	test_data/yeast_collision/SRP188933/SRR8756010.bedGraph	eS7_WT.4hr
+eS7_WT.4hr_rep2	test_data/yeast_collision/SRP188933/SRR8756011.bedGraph	eS7_WT.4hr
+eS7_4KR.0hr_rep1	test_data/yeast_collision/SRP188933/SRR8756012.bedGraph	eS7_4KR.0hr
+eS7_4KR.0hr_rep2	test_data/yeast_collision/SRP188933/SRR8756013.bedGraph	eS7_4KR.0hr
+eS7_4KR.4hr_rep1	test_data/yeast_collision/SRP188933/SRR8756014.bedGraph	eS7_4KR.4hr
+eS7_4KR.4hr_rep2	test_data/yeast_collision/SRP188933/SRR8756015.bedGraph	eS7_4KR.4hr

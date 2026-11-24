@@ -18,7 +18,7 @@ dripARF_result_scatterplot(
 }
 \arguments{
 \item{dripARF_results}{Full dripARF result data.frame as returned by
-\code{dripARF_predict_heterogenity()}.}
+\code{dripARF_predict_heterogeneity()}.}
 
 \item{targetDir}{Directory to save the PDF plot in.}
 

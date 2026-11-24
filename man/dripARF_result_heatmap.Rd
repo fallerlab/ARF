@@ -16,7 +16,7 @@ dripARF_result_heatmap(
 )
 }
 \arguments{
-\item{dripARF_results}{dripARF result data.frame as returned by \code{dripARF_predict_heterogenity()}.}
+\item{dripARF_results}{dripARF result data.frame as returned by \code{dripARF_predict_heterogeneity()}.}
 
 \item{title}{Title string used for the plot and output filenames.}
 

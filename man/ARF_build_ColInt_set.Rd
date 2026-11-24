@@ -50,10 +50,19 @@ monosome RP-proximity method instead.}
 data.frame with columns \code{ont} and \code{gene}.
 }
 \description{
-Orchestrates \code{\link{ARF_build_ColInt_proximity}},
-\code{\link[ARF]{ARF_convert_Ribo3D_pos}}, and
-\code{\link{dripARF_get_collision_proximity_sets}} to produce the final
+Computes cross-ribosome RP-rRNA proximities, lifts them over with
+\code{\link{ARF_convert_Ribo3D_pos}}, and produces the final
 collision-interface GSEA gene set for a target species.  Selected positions
 (5th-percentile RP distance threshold) are extended by ±1 nt in rRNA
 coordinate space before building GSEA sets.
+}
+\examples{
+\dontrun{
+colint <- ARF_build_ColInt_set(
+  rRNAs_file = "9GFT_rRNA.fasta", PDB_file = "9GFT.cif",
+  conversion_table = parsed$conversion_table, PDBid = "9GFT",
+  out_prefix = "Ribosome.3D", rRNAs = names(parsed$rRNA_seqs),
+  target_species = "ec",
+  target_rRNAs_fasta = system.file("extdata", "EscherichiaColi.fa", package = "ARF"))
+}
 }

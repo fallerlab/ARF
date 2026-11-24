@@ -23,3 +23,8 @@ best-matching target as a pair. Used as the default when \code{rRNA_pairs = NULL
 in \code{\link{ARF_build_collision_sets}}, \code{\link{dricARF_build_SASA_set}},
 and \code{\link{ARF_convert_Ribo3D_pos}}.
 }
+\examples{
+auto_pair_rRNAs(
+  system.file("extdata", "4V6X_human_rRNAs.fa", package = "ARF"),
+  system.file("extdata", "mouse_rRNAs.fa", package = "ARF"))
+}

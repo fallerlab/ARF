@@ -40,6 +40,10 @@ dripARF_report_RPset_group_counts(
 
 \item{RP_proximity_df}{RP-rRNA proximity matrix (optional; preset for \code{hs}, \code{mm}, and
 \code{sc}; provide for custom organisms via \code{ARF_parse_PDB_ribosome()}).}
+
+\item{rRNA_pairs}{Optional. List of two-element character vectors pairing
+source rRNA IDs to rRNA names in \code{rRNAs_fasta}. If \code{NULL} and a
+name mismatch is detected, pairs are found automatically.}
 }
 \value{
 A data.frame with RP proximity sets as rows and experimental groups as columns,

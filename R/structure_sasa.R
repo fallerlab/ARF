@@ -1,3 +1,18 @@
+# Copyright (C) 2026  Ferhat Alkan & Edwin Sakyi Kyei-Baffour
+#
+#   This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # structure_sasa.R
 #
 # Main R entry point for residue-level SASA calculation.
@@ -43,7 +58,7 @@
 #'   TSV output.  Default \code{4}.
 #' @param envname         Character.  Name of the Python environment to
 #'   use.  Defaults to
-#'   \code{getOption("rSASA.python.envname", "sasa-python")}.
+#'   \code{getOption("ARF.python.envname", "sasa-python")}.
 #'
 #' @return A \code{data.frame} of residue-level structure annotations.
 #'   The following attributes are set on the return value:
@@ -71,7 +86,8 @@ calculate_structure_sasa <- function(
     include_hydrogen  = FALSE,
     zero_tolerance    = 1e-8,
     precision         = 4L,
-    envname           = getOption("ARF.python.envname", "sasa-python")
+    envname           = getOption("ARF.python.envname", "sasa-python"),
+    chains_exclude    = NULL
 ) {
 
     # -- Input validation 
@@ -98,7 +114,7 @@ calculate_structure_sasa <- function(
     if (temporary_output) {
 
         output_file <- tempfile(
-            pattern = "rSASA_sasa_",
+            pattern = "ARF_sasa_",
             fileext = ".tsv"
         )
         on.exit(unlink(output_file), add = TRUE)
@@ -152,6 +168,8 @@ calculate_structure_sasa <- function(
             cli_args <- c(cli_args, "--model", params$model)
         if (isTRUE(params$include_hydrogen))
             cli_args <- c(cli_args, "--include-hydrogen")
+        if (!is.null(chains_exclude))
+            cli_args <- c(cli_args, "--chains-exclude", chains_exclude)
 
         stderr_out <- tempfile()
         on.exit(unlink(stderr_out), add = TRUE)
@@ -186,7 +204,8 @@ calculate_structure_sasa <- function(
                 polymer_type     = params$polymer_type,
                 include_hydrogen = params$include_hydrogen,
                 zero_tolerance   = params$zero_tolerance,
-                precision        = params$precision
+                precision        = params$precision,
+                chains_exclude   = chains_exclude
             ),
             error = function(e) {
                 stop(

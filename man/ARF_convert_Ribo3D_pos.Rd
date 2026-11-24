@@ -12,7 +12,8 @@ ARF_convert_Ribo3D_pos(
   rRNA_pairs = NULL,
   source_positions = NULL,
   source_sets = NULL,
-  type = "distances"
+  type = "distances",
+  source_cif_file = NULL
 )
 }
 \arguments{
@@ -39,6 +40,12 @@ in source and target are always added automatically regardless of this argument.
 
 \item{type}{Which output to return. Currently \code{'distances'} (returns wide
 \code{RP_proximity_df}) or \code{'positionset'} (returns a named list of target position vectors).}
+
+\item{source_cif_file}{Optional fallback path to the mmCIF (.cif) file for the source structure,
+used only when no \code{rRNA_resno_map.csv} companion file is found alongside the distance CSV.
+Structures parsed with the current version of \code{ARF_parse_PDB_ribosome()} automatically
+produce the companion file, making this parameter unnecessary. It exists for backward
+compatibility with structures parsed by older versions that did not write the companion file.}
 }
 \value{
 If \code{type='distances'}: a wide data.frame (\code{RP_proximity_df}) equivalent to that

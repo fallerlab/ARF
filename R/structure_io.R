@@ -1,3 +1,18 @@
+# Copyright (C) 2026  Ferhat Alkan & Edwin Sakyi Kyei-Baffour
+#
+#   This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # structure_io.R
 #
 # I/O helpers for rSASA structure annotation files.
@@ -26,6 +41,7 @@
     auth_chain         = as.character,
     auth_comp_id       = as.character,
     auth_seq_id        = as.character,   # keep as character: may contain ins. codes
+    label_seq_id       = as.integer,    # sequential entity position == FASTA position
     sasa_A2            = as.double
 )
 
